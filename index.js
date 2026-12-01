@@ -85,6 +85,14 @@ module.exports = {
         });
       },
 
+      // The person's own req, at their real role, in draft mode. Only for the
+      // member tools, which are admin-only and demo-only (Gary, 2026-12-01):
+      // their reads and their draft roster write use it. Content tools always
+      // use `cappedReq`.
+      actingReq(user) {
+        return self.apos.task.getReq({ user, mode: 'draft', aposAi: true });
+      },
+
       async recordAudit(entry) {
         const record = audit.buildRecord(entry);
         await self.auditCollection.insertOne({ ...record });

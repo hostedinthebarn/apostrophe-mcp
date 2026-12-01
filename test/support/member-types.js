@@ -4,9 +4,7 @@
 // sign-in), plus `church-demo` with the same `enabled()` rule.
 const rosterModule = require('./roster-module');
 
-// viewRole 'contributor': the MCP reads these through the contributor-capped req,
-// so the site must let that role view them (church-system has 'admin' today).
-const base = { localized: false, viewRole: 'contributor', editRole: 'admin', publishRole: 'admin', searchable: false };
+const base = { localized: false, viewRole: 'admin', editRole: 'admin', publishRole: 'admin', searchable: false };
 
 module.exports = function memberModules() {
   return {

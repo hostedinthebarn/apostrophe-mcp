@@ -3,11 +3,7 @@
 // methods `rolesAndNames`, `awayFor` and `history`, copied as written. The
 // screens, mail and publish route are left out.
 //
-// One deliberate difference from church-system: `viewRole` and `editRole` are
-// 'contributor'. The real roster type has both at 'admin', and the site must
-// lower them, as for the bulletin (ADR 0002, spike result), before
-// roster_draft_next_month can save: Apostrophe will not let a role edit what it
-// cannot view. `publishRole` stays 'admin'.
+// Permissions are church-system's: viewRole, editRole and publishRole all 'admin'.
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
@@ -19,8 +15,8 @@ module.exports = {
   options: {
     alias: 'roster',
     localized: false,
-    viewRole: 'contributor',
-    editRole: 'contributor',
+    viewRole: 'admin',
+    editRole: 'admin',
     publishRole: 'admin',
     searchable: false
   },
