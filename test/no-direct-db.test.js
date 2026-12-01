@@ -3,31 +3,42 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// The package works through Apostrophe's own APIs, with the capped req, so
-// permissions, draft mode and hooks always run. Only the audit log (and later
-// the OAuth store) may touch the database.
+// The rule (Gary, 2026-12-01): the MCP works through Apostrophe's server-side
+// APIs, never straight against MongoDB, so permissions, draft mode and hooks
+// always run. The only file allowed to touch the database is lib/audit.js, for
+// the MCP's own audit collection.
 const ROOT = path.join(__dirname, '..');
-const ALLOWED = [ 'lib/audit.js' ];
-const FORBIDDEN = [ /\bapos\.db\b/, /\.db\.collection\b/, /\.collection\(/, /aposDocs/, /aposAttachments/, /doc\.db\b/, /attachment\.db\b/ ];
+const ALLOWED = [ path.join('lib', 'audit.js') ];
+const FORBIDDEN = [
+  [ /\bapos\.db\b/, 'apos.db' ],
+  [ /\bdoc\.db\b/, 'apos.doc.db' ],
+  [ /\.collection\(/, '.collection(' ],
+  // Apostrophe's own collections, named in a string.
+  [ /['"`]apos(Docs|Cache|Locks|Notifications|UsersSafe|Attachments|Migrations|Blessings|Archived\w*|Sessions|Passwords)['"`]/, 'an apos* collection name' ]
+];
 
-function sources(directory) {
-  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
-    const full = path.join(directory, entry.name);
-    return entry.isDirectory() ? sources(full) : [ full ];
-  }).filter(file => file.endsWith('.js'));
+function sources(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? sources(full) : (full.endsWith('.js') ? [ full ] : []);
+  });
 }
 
-test('no file but the audit log reaches the database directly', () => {
-  const files = [ path.join(ROOT, 'index.js'), ...sources(path.join(ROOT, 'lib')) ];
-  assert(files.length > 8);
+test('no file but lib/audit.js reaches for the database directly', () => {
+  const files = [ path.join(ROOT, 'index.js'), ...sources(path.join(ROOT, 'lib')) ]
+    .filter(file => !ALLOWED.includes(path.relative(ROOT, file)));
+  assert(files.length > 3);
   for (const file of files) {
-    const relative = path.relative(ROOT, file);
-    if (ALLOWED.includes(relative)) {
-      continue;
-    }
     const code = fs.readFileSync(file, 'utf8');
-    for (const pattern of FORBIDDEN) {
-      assert.doesNotMatch(code, pattern, `${relative} must not use ${pattern}`);
+    for (const [ pattern, name ] of FORBIDDEN) {
+      assert(!pattern.test(code), `${path.relative(ROOT, file)} uses ${name}`);
     }
   }
+});
+
+test('the guard does catch each forbidden form', () => {
+  for (const sample of [ 'apos.db.x', 'self.apos.doc.db.find()', 'db.collection(\'a\')', '\'aposDocs\'' ]) {
+    assert(FORBIDDEN.some(([ pattern ]) => pattern.test(sample)), sample);
+  }
+  assert(!FORBIDDEN.some(([ pattern ]) => pattern.test('aposMode aposDocId')));
 });

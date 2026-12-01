@@ -142,7 +142,8 @@ async function boot(extra = {}) {
         extend: '@apostrophecms/piece-type',
         options: { alias: 'article' },
         fields: { add: { body: { type: 'string' } } }
-      }
+      },
+      ...extra.modules
     }
   });
   apos.mcp.addTool({

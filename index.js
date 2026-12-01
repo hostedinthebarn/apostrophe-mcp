@@ -11,6 +11,9 @@ const audit = require('./lib/audit');
 const { buildServer } = require('./lib/server');
 const whoami = require('./lib/tools/whoami');
 const { contentTools } = require('./lib/tools');
+const { tasksTools } = require('./lib/tools/tasks');
+const { directorySearch } = require('./lib/tools/directory');
+const { rosterDraftNextMonth, rosterGaps } = require('./lib/tools/roster');
 
 const EDITING_ROLES = [ 'contributor', 'editor', 'admin' ];
 
@@ -20,14 +23,48 @@ module.exports = {
     // Claude sends a bearer token, never a cookie, so the CSRF check can't apply.
     csrfExceptions: [ '/mcp' ],
     // The audit log is kept for 12 months.
-    auditRetentionDays: 365
+    auditRetentionDays: 365,
+    // The module that holds the weekly tasks list (church-system's `tasks`).
+    // null leaves the three task tools out.
+    tasksModule: 'tasks',
+
+    // Member tools (directory_search, roster_draft_next_month, roster_gaps).
+    // Two locks (ADR 0002): off by default, so they are not in the tool list;
+    // and even when on, every call is refused unless the site's data is marked
+    // as demo data.
+    memberTools: false,
+    // Roles allowed to use them (church-system: the office administrators).
+    memberRoles: [ 'admin' ],
+    // The module that says whether the data is demo data (church-system's
+    // `church-demo`, via its `enabled()`), or your own `async (apos) => boolean`.
+    demoModule: 'church-demo',
+    demoCheck: null,
+    // The record types and module the member tools read, church-system's names.
+    members: {
+      person: 'person',
+      household: 'household',
+      group: 'group',
+      servingRole: 'serving-role',
+      roster: 'roster'
+    },
+    // Where roster-logic comes from (a package name or file URL), and the
+    // site's time zone, for "next month". Both are the site's to set.
+    rosterLogic: '@church-system/roster-logic',
+    timeZone: null,
+    // For tests: a function returning the current time.
+    now: null
   },
 
   async init(self) {
     self.tools = new Map();
     self.addTool(whoami);
-    self.auditCollection = audit.collectionFor(self.apos);
-    await audit.ensureIndex(self.auditCollection, self.options.auditRetentionDays);
+    if (self.options.tasksModule) {
+      tasksTools(self).forEach(tool => self.addTool(tool));
+    }
+    if (self.options.memberTools) {
+      [ directorySearch, rosterDraftNextMonth, rosterGaps ].forEach(make => self.addTool(make(self)));
+    }
+    self.auditCollection = await audit.open(self.apos, self.options.auditRetentionDays);
   },
 
   handlers(self) {
@@ -69,9 +106,11 @@ module.exports = {
         });
       },
 
-      // The person's own req, in draft mode and marked AI-assisted, with their
-      // real role. Only for content Apostrophe keeps no draft copy of (the
-      // bulletin, the media library); the tool itself keeps those to drafts.
+      // The person's own req, at their real role, in draft mode. Only for tools
+      // whose target keeps its own check or is admin-only and demo-only: the
+      // weekly tasks list, the member tools, the bulletin and the media library
+      // (Gary, 2026-12-01). Content with Apostrophe draft copies always goes
+      // through `cappedReq`.
       actingReq(user) {
         return self.apos.task.getReq({ user, mode: 'draft', aposAi: true });
       },
