@@ -32,8 +32,7 @@ module.exports = {
     if (self.options.tasksModule) {
       tasksTools(self).forEach(tool => self.addTool(tool));
     }
-    self.auditCollection = self.apos.db.collection('mcpAudit');
-    await audit.ensureIndex(self.auditCollection, self.options.auditRetentionDays);
+    self.auditCollection = await audit.open(self.apos, self.options.auditRetentionDays);
   },
 
   methods(self) {
