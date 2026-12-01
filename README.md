@@ -20,3 +20,14 @@ See [SECURITY.md](SECURITY.md). Releases are published from GitHub Actions with 
 ## Licence
 
 MIT. Changes reach `main` through pull requests only, and CI must pass.
+
+## Status: the shell (LGC-55, step 1)
+
+`/mcp` is served by this module with the MCP SDK's stateless Streamable HTTP transport. Tools so far: `whoami`.
+
+- Every call runs as the signed-in person with permissions capped at contributor, in draft mode and marked AI-assisted. Apostrophe refuses any publish.
+- Every tool call, refusals included, is written to the `mcpAudit` collection and to the structured log. Administrators read it at `GET /mcp/audit` (filters `userId`, `tool`, `outcome`, `limit`). Records older than `auditRetentionDays` (default 365) expire.
+- Until the OAuth layer lands, sign-in is Apostrophe's own bearer token. Override `authenticate(req)` to change it.
+- Tools never take a document from the model: `lib/draft.js` loads the draft by `aposDocId` and copies only allowed fields.
+
+Check by hand with the MCP Inspector: `npx @modelcontextprotocol/inspector --cli https://<site>/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list`.

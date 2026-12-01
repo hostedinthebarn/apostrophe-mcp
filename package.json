@@ -10,7 +10,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test \"test/**/*.test.js\" && node scripts/check-pack.mjs"
+    "test": "c8 --check-coverage --lines 100 --functions 100 --branches 100 --statements 100 --include index.js --include \"lib/**\" node --test --test-concurrency=1 \"test/**/*.test.js\" && node scripts/check-pack.mjs"
   },
   "keywords": [
     "apostrophecms",
@@ -37,5 +37,13 @@
   "publishConfig": {
     "access": "public",
     "provenance": true
+  },
+  "devDependencies": {
+    "apostrophe": "^4.34.1",
+    "c8": "^12.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   }
 }
