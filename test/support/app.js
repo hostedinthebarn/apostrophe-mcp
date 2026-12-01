@@ -22,12 +22,16 @@ function uniqueUri() {
   return url.toString();
 }
 
+// Tests make many requests from one address, so the limits are lifted unless a
+// test is about them.
+const HIGH_LIMITS = Object.fromEntries([ 'register', 'authorize', 'token', 'unauthenticated' ].map(name => [ name, { max: 100000 } ]));
+
 async function boot(extra = {}) {
   process.env.APOS_MONGODB_URI = uniqueUri();
   const apos = await t.create({
     root: module,
     modules: {
-      mcp: { ...mcpModule, ...extra.mcp },
+      mcp: { ...mcpModule, options: { ...mcpModule.options, ...extra.options, oauth: { hashKey: 'test-hash-key-test-hash-key', rateLimits: HIGH_LIMITS, ...extra.oauth } } },
       article: {
         extend: '@apostrophecms/piece-type',
         options: { alias: 'article' },
@@ -78,7 +82,7 @@ async function boot(extra = {}) {
     description: 'Test tool.',
     inputSchema: {},
     async handler() {
-      throw 'plain string'; // eslint-disable-line no-throw-literal
+      throw 'plain string';
     }
   });
   return apos;
@@ -86,10 +90,13 @@ async function boot(extra = {}) {
 
 async function makeUser(apos, role) {
   const user = await t.createUser(apos, role);
-  const { token } = await apos.http.post('/api/v1/@apostrophecms/login/login', {
+  // `token` is one of ours (what Claude would send to /mcp); `aposToken` is
+  // Apostrophe's own, for its REST API and the administrator routes.
+  const { token: aposToken } = await apos.http.post('/api/v1/@apostrophecms/login/login', {
     body: { username: role, password: role, session: false }
   });
-  return { user, token };
+  const { access_token: token } = await apos.mcp.issueConnection(user);
+  return { user, token, aposToken };
 }
 
 async function connect(apos, token) {
