@@ -35,7 +35,7 @@ module.exports = {
       'apostrophe:modulesRegistered': {
         // Once every piece type exists, so a tool is added only for a type the site has.
         registerContentTools() {
-          for (const tool of contentTools(self.apos, self.options.content, self.options.contentDeps)) {
+          for (const tool of contentTools(self, self.options.content, self.options.contentDeps)) {
             self.addTool(tool);
           }
         }
@@ -67,6 +67,13 @@ module.exports = {
           mode: 'draft',
           aposAi: true
         });
+      },
+
+      // The person's own req, in draft mode and marked AI-assisted, with their
+      // real role. Only for content Apostrophe keeps no draft copy of (the
+      // bulletin, the media library); the tool itself keeps those to drafts.
+      actingReq(user) {
+        return self.apos.task.getReq({ user, mode: 'draft', aposAi: true });
       },
 
       async recordAudit(entry) {

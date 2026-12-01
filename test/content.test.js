@@ -13,6 +13,7 @@ let admin;
 let contributor;
 let guest;
 let client;
+let adminClient;
 let adminReq;
 
 test.before(async () => {
@@ -23,10 +24,12 @@ test.before(async () => {
   contributor = await makeUser(apos, 'contributor');
   guest = await makeUser(apos, 'guest');
   client = await connect(apos, contributor.token);
+  adminClient = await connect(apos, admin.token);
   adminReq = apos.task.getReq({ mode: 'draft' });
 });
 test.after(async () => {
   await client.close();
+  await adminClient.close();
   await destroy(apos);
 });
 
@@ -77,10 +80,11 @@ test('every content tool is listed, none publishes or deletes, each says it save
     assert(names.includes(name), name);
   }
   assert(!NAMES.some(name => /publish|delete|archive|sign/.test(name)));
-  for (const tool of tools.filter(item => /_(create|update)_draft$|image_upload/.test(item.name))) {
+  for (const tool of tools.filter(item => /_(create|update)_draft$/.test(item.name))) {
     assert.match(tool.description, /draft/i, tool.name);
     assert.match(tool.description, /person/i, tool.name);
   }
+  assert.match(tools.find(tool => tool.name === 'image_upload').description, /nowhere on the site until a person/);
   for (const name of [ 'bulletin_get_week', 'events_list', 'event_get', 'page_areas_get' ]) {
     assert.equal(tools.find(tool => tool.name === name).annotations.readOnlyHint, true);
   }
@@ -95,16 +99,16 @@ test('a guest is refused every content tool', async () => {
 // ---------------------------------------------------------------- bulletin
 
 test('bulletin: an empty week reads as not existing, and the default week is a Sunday', async () => {
-  const none = await run(client, 'bulletin_get_week', { weekOf: '2026-12-06' });
+  const none = await run(adminClient, 'bulletin_get_week', { weekOf: '2026-12-06' });
   assert.equal(none.json.exists, false);
   assert.equal(none.json.aposDocId, null);
   assert.equal(none.json.fields.devotional, '');
-  const coming = await run(client, 'bulletin_get_week', {});
+  const coming = await run(adminClient, 'bulletin_get_week', {});
   assert.equal(new Date(`${coming.json.weekOf}T12:00:00Z`).getUTCDay(), 0);
 });
 
 test('bulletin: saves the typed boxes as a draft record, then changes only what is given', async () => {
-  const made = await run(client, 'bulletin_update_draft', {
+  const made = await run(adminClient, 'bulletin_update_draft', {
     weekOf: '2026-12-06', fields: { devotional: 'Grace and peace.\n\nSecond paragraph.', announcements: '- Singing Sunday' }
   });
   assert.equal(made.isError, false, made.text);
@@ -115,15 +119,15 @@ test('bulletin: saves the typed boxes as a draft record, then changes only what 
   const stored = await apos.doc.db.findOne({ aposDocId: made.json.aposDocId });
   assert.equal(stored.title, 'Bulletin 2026-12-06');
   assert.equal(stored.devotional, 'Grace and peace.\n\nSecond paragraph.');
-  assert.equal(stored.updatedBy.username, 'contributor');
+  assert.equal(stored.updatedBy.username, 'admin');
 
-  const again = await run(client, 'bulletin_update_draft', { weekOf: '2026-12-06', fields: { figures: '101 present' } });
+  const again = await run(adminClient, 'bulletin_update_draft', { weekOf: '2026-12-06', fields: { figures: '101 present' } });
   assert.equal(again.json.aposDocId, made.json.aposDocId);
   assert.equal(again.json.fields.figures, '101 present');
   assert.equal(again.json.fields.devotional, 'Grace and peace.\n\nSecond paragraph.');
   assert.equal((await raw({ type: 'bulletin', weekOf: '2026-12-06' })).length, 1);
 
-  const read = await run(client, 'bulletin_get_week', { weekOf: '2026-12-06' });
+  const read = await run(adminClient, 'bulletin_get_week', { weekOf: '2026-12-06' });
   assert.equal(read.json.fields.announcements, '- Singing Sunday');
   const record = await lastAudit('bulletin_update_draft');
   assert.equal(record.outcome, 'ok');
@@ -131,11 +135,11 @@ test('bulletin: saves the typed boxes as a draft record, then changes only what 
   assert.equal(record.created, false);
 });
 
-test('bulletin: an edit puts a signed-off week back to draft, and no input can sign it off', async () => {
+test('bulletin: no input can sign a week off, and the status stays draft', async () => {
   const week = '2026-12-13';
-  await run(client, 'bulletin_update_draft', { weekOf: week, fields: { devotional: 'One' } });
-  await apos.doc.db.updateOne({ type: 'bulletin', weekOf: week }, { $set: { status: 'signedOff', overflowOverride: true } });
-  const result = await run(client, 'bulletin_update_draft', {
+  await run(adminClient, 'bulletin_update_draft', { weekOf: week, fields: { devotional: 'One' } });
+  await apos.doc.db.updateOne({ type: 'bulletin', weekOf: week }, { $set: { overflowOverride: true } });
+  const result = await run(adminClient, 'bulletin_update_draft', {
     weekOf: week,
     fields: { devotional: 'Two', status: 'signedOff', title: 'Hijacked', weekOf: '2026-01-04', _id: 'x', aposMode: 'published' },
     status: 'printed',
@@ -153,9 +157,39 @@ test('bulletin: an edit puts a signed-off week back to draft, and no input can s
   assert.equal(stored.aposMode, undefined);
 });
 
+test('bulletin: a week that is signed off or printed is refused and left exactly as it was', async () => {
+  for (const [ week, status ] of [ [ '2027-02-07', 'signedOff' ], [ '2027-02-14', 'printed' ] ]) {
+    await run(adminClient, 'bulletin_update_draft', { weekOf: week, fields: { devotional: 'Final words' } });
+    await apos.doc.db.updateOne({ type: 'bulletin', weekOf: week }, { $set: { status } });
+    const before = JSON.stringify(await apos.doc.db.findOne({ type: 'bulletin', weekOf: week }));
+    const result = await run(adminClient, 'bulletin_update_draft', {
+      weekOf: week, fields: { devotional: 'Changed after sign-off', figures: 'x' }, status: 'draft'
+    });
+    assert.equal(result.isError, true, status);
+    assert.match(result.text, /signed off or printed/);
+    assert.equal(JSON.stringify(await apos.doc.db.findOne({ type: 'bulletin', weekOf: week })), before);
+    assert.equal((await lastAudit('bulletin_update_draft')).outcome, 'refused');
+    // Reading it is still fine
+    assert.equal((await run(adminClient, 'bulletin_get_week', { weekOf: week })).json.status, status);
+  }
+});
+
+test('bulletin: a contributor or editor is refused, since only admins may see or edit the bulletin', async () => {
+  const editor = await makeUser(apos, 'editor');
+  for (const token of [ contributor.token, editor.token ]) {
+    const c = await connect(apos, token);
+    const write = await run(c, 'bulletin_update_draft', { weekOf: '2027-03-07', fields: { devotional: 'x' } });
+    assert.equal(write.isError, true);
+    assert.equal((await lastAudit('bulletin_update_draft')).outcome, 'refused');
+    await c.close();
+  }
+  assert.equal((await raw({ type: 'bulletin', weekOf: '2027-03-07' })).length, 0);
+  assert.equal((await run(client, 'bulletin_get_week', { weekOf: '2026-12-06' })).json.exists, false);
+});
+
 test('bulletin: text is stored as the plain text it is, never as markup', async () => {
   const text = '<script>alert(1)</script> <b>bold</b> & more';
-  const result = await run(client, 'bulletin_update_draft', { weekOf: '2026-12-20', fields: { announcements: text } });
+  const result = await run(adminClient, 'bulletin_update_draft', { weekOf: '2026-12-20', fields: { announcements: text } });
   assert.equal(result.json.fields.announcements, text);
   const stored = await apos.doc.db.findOne({ type: 'bulletin', weekOf: '2026-12-20' });
   assert.equal(typeof stored.announcements, 'string');
@@ -163,34 +197,34 @@ test('bulletin: text is stored as the plain text it is, never as markup', async 
 });
 
 test('bulletin: control characters are stripped and a long box is refused', async () => {
-  const clean = await run(client, 'bulletin_update_draft', { weekOf: '2026-12-27', fields: { military: 'a\u0000b\r\nc ' } });
+  const clean = await run(adminClient, 'bulletin_update_draft', { weekOf: '2026-12-27', fields: { military: 'a\u0000b\r\nc ' } });
   assert.equal(clean.json.fields.military, 'ab\nc');
-  const long = await run(client, 'bulletin_update_draft', { weekOf: '2026-12-27', fields: { military: 'x'.repeat(10001) } });
+  const long = await run(adminClient, 'bulletin_update_draft', { weekOf: '2026-12-27', fields: { military: 'x'.repeat(10001) } });
   assert.equal(long.isError, true);
   assert.equal((await lastAudit('bulletin_update_draft')).outcome, 'refused');
 });
 
 test('bulletin: refusals say why (not a Sunday, nothing to change, bad date, bad figures date)', async () => {
-  const monday = await run(client, 'bulletin_update_draft', { weekOf: '2026-12-07', fields: { devotional: 'x' } });
+  const monday = await run(adminClient, 'bulletin_update_draft', { weekOf: '2026-12-07', fields: { devotional: 'x' } });
   assert.equal(monday.isError, true);
   assert.match(monday.text, /Sunday/);
   assert.equal((await lastAudit('bulletin_update_draft')).outcome, 'refused');
   assert.equal((await raw({ type: 'bulletin', weekOf: '2026-12-07' })).length, 0);
 
-  const nothing = await run(client, 'bulletin_update_draft', { weekOf: '2026-12-06', fields: { status: 'signedOff' } });
+  const nothing = await run(adminClient, 'bulletin_update_draft', { weekOf: '2026-12-06', fields: { status: 'signedOff' } });
   assert.equal(nothing.isError, true);
   assert.match(nothing.text, /at least one box/);
 
-  const badDate = await run(client, 'bulletin_get_week', { weekOf: '2026-02-30' });
+  const badDate = await run(adminClient, 'bulletin_get_week', { weekOf: '2026-02-30' });
   assert.equal(badDate.isError, true);
-  const badFigures = await run(client, 'bulletin_update_draft', { weekOf: '2026-12-06', fields: { figuresDate: 'yesterday' } });
+  const badFigures = await run(adminClient, 'bulletin_update_draft', { weekOf: '2026-12-06', fields: { figuresDate: 'yesterday' } });
   assert.equal(badFigures.isError, true);
 });
 
 test('bulletin: a very long stored box is cut to the size limit when read', async () => {
-  await run(client, 'bulletin_update_draft', { weekOf: '2027-01-03', fields: { devotional: 'short' } });
+  await run(adminClient, 'bulletin_update_draft', { weekOf: '2027-01-03', fields: { devotional: 'short' } });
   await apos.doc.db.updateOne({ type: 'bulletin', weekOf: '2027-01-03' }, { $set: { devotional: 'y'.repeat(60000), figures: 'z'.repeat(60000) } });
-  const read = await run(client, 'bulletin_get_week', { weekOf: '2027-01-03' });
+  const read = await run(adminClient, 'bulletin_get_week', { weekOf: '2027-01-03' });
   assert(read.text.length < 150000, String(read.text.length));
   assert(read.json.fields.devotional.length < 10100);
   assert.match(read.json.fields.devotional, /cut: too long/);
@@ -497,30 +531,29 @@ test('pages: a page that does not exist yet is refused', async () => {
 
 // ------------------------------------------------------------------ images
 
-test('image_upload: base64 becomes an attachment and a draft image', async () => {
-  const result = await run(client, 'image_upload', { title: 'Front of the building', altText: 'The front door', dataBase64: PNG });
+test('image_upload: base64 becomes an attachment and an image in the media library', async () => {
+  const result = await run(adminClient, 'image_upload', { title: 'Front of the building', altText: 'The front door', dataBase64: PNG });
   assert.equal(result.isError, false, result.text);
-  assert.equal(result.json.aposMode, 'draft');
-  assert.match(result.json.note, /draft/);
+  assert.match(result.json.note, /Nothing on the site changes until a person/);
   const id = result.json.aposDocId;
-  assert.equal(await published(id), null);
   const image = await draftOf(id);
   assert.equal(image.type, '@apostrophecms/image');
   assert.equal(image.alt, 'The front door');
   assert.equal(image.attachment.extension, 'png');
   assert.equal(image.attachment.group, 'images');
-  assert.equal(image.updatedBy.username, 'contributor');
+  assert.equal(image.updatedBy.username, 'admin');
   const record = await lastAudit('image_upload');
   assert.equal(record.docId, id);
   assert.equal(record.source, 'upload');
 });
 
 test('image_upload: injection and bad files are refused', async () => {
-  const before = await apos.doc.db.countDocuments({ type: '@apostrophecms/image' });
-  const attempt = await run(client, 'image_upload', { title: 'x', dataBase64: PNG, _publish: true, aposMode: 'published', _id: 'forged:en:published', archived: true });
+  const libraryCount = async () => (await apos.doc.db.distinct('aposDocId', { type: '@apostrophecms/image' })).length;
+  const before = await libraryCount();
+  const attempt = await run(adminClient, 'image_upload', { title: 'x', dataBase64: PNG, _publish: true, aposMode: 'published', _id: 'forged:en:published', archived: true });
   assert.equal(attempt.isError, false, attempt.text);
-  assert.equal(await published(attempt.json.aposDocId), null);
   assert.equal((await draftOf(attempt.json.aposDocId)).archived, false);
+  assert.equal((await draftOf(attempt.json.aposDocId)).aposDocId === 'forged', false);
 
   const cases = [
     [ 'text claiming to be a picture', Buffer.from('hello, not a picture').toString('base64'), /Only PNG/ ],
@@ -529,13 +562,13 @@ test('image_upload: injection and bad files are refused', async () => {
     [ 'not base64', 'not base64 !!', /valid base64/ ]
   ];
   for (const [ label, dataBase64, pattern ] of cases) {
-    const result = await run(client, 'image_upload', { title: label, dataBase64 });
+    const result = await run(adminClient, 'image_upload', { title: label, dataBase64 });
     assert.equal(result.isError, true, label);
     assert.match(result.text, pattern, label);
   }
-  assert.equal((await run(client, 'image_upload', { title: 'none' })).isError, true);
-  assert.match((await run(client, 'image_upload', { title: 'both', dataBase64: PNG, url: 'https://x.test/a.png' })).text, /exactly one/);
-  assert.equal(await apos.doc.db.countDocuments({ type: '@apostrophecms/image' }), before + 1);
+  assert.equal((await run(adminClient, 'image_upload', { title: 'none' })).isError, true);
+  assert.match((await run(adminClient, 'image_upload', { title: 'both', dataBase64: PNG, url: 'https://x.test/a.png' })).text, /exactly one/);
+  assert.equal(await libraryCount(), before + 1);
 });
 
 test('image_upload: other picture types are recognised by their bytes', async () => {
@@ -543,7 +576,7 @@ test('image_upload: other picture types are recognised by their bytes', async ()
   const jpg = Buffer.concat([ Buffer.from([ 0xFF, 0xD8, 0xFF, 0xE0 ]), Buffer.alloc(30) ]).toString('base64');
   const webp = Buffer.concat([ Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(30) ]).toString('base64');
   for (const [ label, data, extension ] of [ [ 'gif', gif, 'gif' ], [ 'jpg', jpg, 'jpg' ], [ 'webp', webp, 'webp' ] ]) {
-    const result = await run(client, 'image_upload', { title: label, dataBase64: data });
+    const result = await run(adminClient, 'image_upload', { title: label, dataBase64: data });
     if (!result.isError) {
       assert.equal((await draftOf(result.json.aposDocId)).attachment.extension, extension);
     } else {
@@ -563,30 +596,16 @@ test('image_upload: the size cap holds, by encoded length and by decoded bytes',
     const huge = await run(c, 'image_upload', { title: 'huge', dataBase64: 'A'.repeat(5000) });
     assert.equal(huge.isError, true);
     assert.equal(await app.doc.db.countDocuments({ type: '@apostrophecms/image' }), 0);
-  });
+  }, 'admin');
 });
 
-test('image_upload: a library that would publish every picture is refused, and so is one contributors cannot add to', async () => {
-  const autopublish = { '@apostrophecms/image': { options: { editRole: 'contributor', autopublish: true } } };
-  await withApp({ modules: autopublish }, async (app, c) => {
-    const result = await run(c, 'image_upload', { title: 'x', dataBase64: PNG });
-    assert.equal(result.isError, true);
-    assert.match(result.text, /cannot add pictures/);
-    assert.equal(await app.doc.db.countDocuments({ type: '@apostrophecms/image' }), 0);
-  });
-  await withApp({ bare: true }, async (app, c) => {
-    const result = await run(c, 'image_upload', { title: 'x', dataBase64: PNG });
-    assert.match(result.text, /cannot add pictures/);
-  });
-});
-
-test('image_upload: a type that does not publish itself is saved as a plain draft', async () => {
-  await withApp({ mcp: { options: { content: { images: { type: 'article' } } } } }, async (app, c) => {
-    const result = await run(c, 'image_upload', { title: 'Plain', dataBase64: PNG });
-    assert.equal(result.isError, false, result.text);
-    assert.equal(result.json.aposMode, 'draft');
-    assert.equal(await app.doc.db.countDocuments({ aposDocId: result.json.aposDocId, aposMode: 'published' }), 0);
-  });
+test('image_upload: an account that may not add pictures is refused before anything is stored', async () => {
+  const attachments = await apos.attachment.db.countDocuments();
+  const result = await run(client, 'image_upload', { title: 'x', dataBase64: PNG });
+  assert.equal(result.isError, true);
+  assert.match(result.text, /cannot add pictures/);
+  assert.equal((await lastAudit('image_upload')).outcome, 'refused');
+  assert.equal(await apos.attachment.db.countDocuments(), attachments);
 });
 
 test('image_upload: a web address is fetched only from an allowed host with a public address', async () => {
@@ -612,7 +631,6 @@ test('image_upload: a web address is fetched only from an allowed host with a pu
     assert.match(tools.find(tool => tool.name === 'image_upload').description, /`url`/);
     const ok = await run(c, 'image_upload', { title: 'From the web', url: 'https://pics.example.com/a.png' });
     assert.equal(ok.isError, false, ok.text);
-    assert.equal(ok.json.aposMode, 'draft');
     const record = await waitFor(() => app.mcp.auditCollection.findOne({ tool: 'image_upload', outcome: 'ok' }));
     assert.equal(record.source, 'url');
     const both = await run(c, 'image_upload', { title: 'x' });
@@ -622,12 +640,12 @@ test('image_upload: a web address is fetched only from an allowed host with a pu
     state.address = '10.0.0.8';
     const inside = await run(c, 'image_upload', { title: 'x', url: 'https://pics.example.com/a.png' });
     assert.match(inside.text, /not a public address/);
-    assert.equal(await app.doc.db.countDocuments({ type: '@apostrophecms/image' }), 1);
-  });
+    assert.equal((await app.doc.db.distinct('aposDocId', { type: '@apostrophecms/image' })).length, 1);
+  }, 'admin');
 });
 
 test('image_upload: a web address is refused when the site has not allowed them', async () => {
-  const result = await run(client, 'image_upload', { title: 'x', url: 'https://pics.example.com/a.png' });
+  const result = await run(adminClient, 'image_upload', { title: 'x', url: 'https://pics.example.com/a.png' });
   assert.equal(result.isError, true);
   assert.match(result.text, /does not fetch pictures from web addresses/);
   const { tools } = await client.listTools();
@@ -656,16 +674,6 @@ test('groups can be switched off and types the site lacks add no tools', async (
     await destroy(off);
     await destroy(bare);
   }
-});
-
-test('a bulletin type only an admin may edit is refused by Apostrophe, and audited as refused', async () => {
-  await withApp({ bulletinRoles: 'admin' }, async (app, c) => {
-    const result = await run(c, 'bulletin_update_draft', { weekOf: '2026-12-06', fields: { devotional: 'x' } });
-    assert.equal(result.isError, true);
-    const record = await waitFor(() => app.mcp.auditCollection.findOne({ tool: 'bulletin_update_draft' }));
-    assert.equal(record.outcome, 'refused');
-    assert.equal(await app.doc.db.countDocuments({ type: 'bulletin' }), 0);
-  });
 });
 
 test('the content tools were all audited with who and what', async () => {

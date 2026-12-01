@@ -26,14 +26,11 @@ function uniqueUri() {
 // Sunday, not localized, no draft and published copies), the stock event module
 // with the church's added fields, and a home page with plain fields and a
 // rich-text area.
-function churchLikeModules({ bulletinRoles = 'contributor' } = {}) {
+function churchLikeModules({ bulletinRoles = 'admin' } = {}) {
   const handFields = Object.fromEntries([
     'prayerRequests', 'continuePraying', 'shutIns', 'military', 'devotional', 'announcements', 'figures'
   ].map(name => [ name, { type: 'string', textarea: true } ]));
   return {
-    // Pictures stay drafts until a person publishes them: contributors may add
-    // them, and the library does not publish each one on its own.
-    '@apostrophecms/image': { options: { editRole: 'contributor', autopublish: false } },
     '@apostrophecms/page': {
       options: { types: [ { name: '@apostrophecms/home-page', label: 'Home' } ] }
     },

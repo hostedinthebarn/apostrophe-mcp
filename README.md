@@ -56,9 +56,12 @@ mcp: {
 
 Field words: `text`, `longtext`, `date`, `time`, `boolean`, `url`, `richtext` (pages), a list of allowed values, or `{ array: { sub: 'text' }, max }`.
 
-What the site must set for the tools to work as drafts only:
+No change to the site's permissions is needed. Where Apostrophe keeps draft and published copies (events, pages), the tools run with the person's permissions capped at contributor. Two things have no draft copy, so they run as the person's real role (`actingReq`) and keep to drafts themselves:
 
-- **Bulletin-like types that are not localized** have no draft copy, so the type's `viewRole` and `editRole` must be `contributor`. Sign-off stays in the site's own admin-only route, and the tool resets the status to draft on every edit.
-- **Images:** Apostrophe's image type publishes every picture the moment it is saved (`autopublish`) and only editors may create one. Set `@apostrophecms/image` options `editRole: 'contributor'` and `autopublish: false`. Otherwise `image_upload` refuses.
+- **The bulletin** (not localized, admin-only). The tool forces `status: 'draft'` on every save and refuses to edit a week that is signed off or printed, since an edit would change the live bulletin. Only people Apostrophe lets edit the bulletin (admins) can use it.
+- **Pictures.** `image_upload` adds to the media library the normal way. A picture in the library shows nowhere until a person puts it on a page or event and publishes that.
+
+Other notes:
+
 - **Repeating events:** one occurrence is changed at a time; asking for a whole series is refused. Editing one occurrence marks it as edited on its own, if the site's event type does that on save.
 - Fetching a picture from a web address is off. Turn on `allowUrls` and name `allowedHosts`: https only, no private or loopback address, no redirects, size and time limits.
