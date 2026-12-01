@@ -63,7 +63,15 @@ class Browser {
     if (res.status !== 200) {
       throw new Error(`sign-in failed: ${res.status}`);
     }
-    return this;
+    // Wait until the session can be read back, as a person's next click would.
+    for (let tries = 0; tries < 40; tries++) {
+      const who = await fetch(new URL('/api/v1/@apostrophecms/login/whoami', this.base), { headers: this.header() });
+      if (who.status === 200) {
+        return this;
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error('the session never became visible after sign-in');
   }
 }
 
