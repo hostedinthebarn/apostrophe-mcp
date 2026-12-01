@@ -10,6 +10,7 @@ const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/ser
 const audit = require('./lib/audit');
 const { buildServer } = require('./lib/server');
 const whoami = require('./lib/tools/whoami');
+const { tasksTools } = require('./lib/tools/tasks');
 const { directorySearch } = require('./lib/tools/directory');
 const { rosterDraftNextMonth, rosterGaps } = require('./lib/tools/roster');
 
@@ -22,6 +23,9 @@ module.exports = {
     csrfExceptions: [ '/mcp' ],
     // The audit log is kept for 12 months.
     auditRetentionDays: 365,
+    // The module that holds the weekly tasks list (church-system's `tasks`).
+    // null leaves the three task tools out.
+    tasksModule: 'tasks',
 
     // Member tools (directory_search, roster_draft_next_month, roster_gaps).
     // Two locks (ADR 0002): off by default, so they are not in the tool list;
@@ -53,6 +57,9 @@ module.exports = {
   async init(self) {
     self.tools = new Map();
     self.addTool(whoami);
+    if (self.options.tasksModule) {
+      tasksTools(self).forEach(tool => self.addTool(tool));
+    }
     if (self.options.memberTools) {
       [ directorySearch, rosterDraftNextMonth, rosterGaps ].forEach(make => self.addTool(make(self)));
     }
@@ -85,10 +92,10 @@ module.exports = {
         });
       },
 
-      // The person's own req, at their real role, in draft mode. Only for the
-      // member tools, which are admin-only and demo-only (Gary, 2026-12-01):
-      // their reads and their draft roster write use it. Content tools always
-      // use `cappedReq`.
+      // The person's own req, at their real role, in draft mode. Only for tools
+      // whose target keeps its own check or is admin-only and demo-only: the
+      // weekly tasks list, and the member tools (Gary, 2026-12-01). Content
+      // with Apostrophe draft copies always goes through `cappedReq`.
       actingReq(user) {
         return self.apos.task.getReq({ user, mode: 'draft', aposAi: true });
       },
