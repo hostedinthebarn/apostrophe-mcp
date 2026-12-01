@@ -41,3 +41,14 @@ Check by hand with the MCP Inspector: `npx @modelcontextprotocol/inspector --cli
 - Option `tasksModule` (default `tasks`) names the module; set it to `null` to leave the three tools out.
 
 The tool code never touches the database directly: only `lib/audit.js` (the audit collection) does, and `test/no-direct-db.test.js` fails if anything else does.
+
+## Member tools, demo data only (LGC-55, step 5)
+
+`directory_search`, `roster_draft_next_month` and `roster_gaps` read member data, so they sit behind two locks (ADR 0002, point 6):
+
+1. **Off unless a setting turns them on.** `memberTools` is `false` by default; off, the tools are not registered and are not in the tool list.
+2. **Refused at run time unless the site's data is marked as demo data.** Every call checks `demoModule` (default `church-demo`, via its `enabled()`), or your own `demoCheck: async (apos) => boolean`. A site with neither is never demo. Refusals are audited as `refused`.
+
+Results carry names, household and serving roles only. Addresses, phone numbers, emails and birth dates are never read. Only roles in `memberRoles` (default `admin`, the office) may use them. `roster_draft_next_month` saves a roster in the site's own `draft` status and never publishes or emails; it refuses if the month already has a roster. It uses the site's roster module (`rolesAndNames`, `awayFor`, `history`) and roster-logic's `suggestRoster` and `checkRoster`, so eligibility, away dates and rotation are the site's rules.
+
+Options to set: `memberTools: true`, `rosterLogic` (the roster-logic package name or file URL; default `@church-system/roster-logic`), `timeZone` (for "next month"), and, if the site differs from church-system, `demoModule`, `demoCheck` and `members` (record type and module names). All reads and writes go through the site's piece managers (never the database; a test enforces it) with the person's real-role req: the cap applies to content writes, and these tools are admin-only (`memberRoles`) and demo-only, so no `viewRole` or `editRole` change is needed on the site. `roster_draft_next_month` fixes `status: 'draft'` itself.
