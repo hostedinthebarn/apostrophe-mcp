@@ -10,6 +10,7 @@ const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/ser
 const audit = require('./lib/audit');
 const { buildServer } = require('./lib/server');
 const whoami = require('./lib/tools/whoami');
+const { tasksTools } = require('./lib/tools/tasks');
 
 const EDITING_ROLES = [ 'contributor', 'editor', 'admin' ];
 
@@ -19,14 +20,19 @@ module.exports = {
     // Claude sends a bearer token, never a cookie, so the CSRF check can't apply.
     csrfExceptions: [ '/mcp' ],
     // The audit log is kept for 12 months.
-    auditRetentionDays: 365
+    auditRetentionDays: 365,
+    // The module that holds the weekly tasks list (church-system's `tasks`).
+    // null leaves the three task tools out.
+    tasksModule: 'tasks'
   },
 
   async init(self) {
     self.tools = new Map();
     self.addTool(whoami);
-    self.auditCollection = self.apos.db.collection('mcpAudit');
-    await audit.ensureIndex(self.auditCollection, self.options.auditRetentionDays);
+    if (self.options.tasksModule) {
+      tasksTools(self).forEach(tool => self.addTool(tool));
+    }
+    self.auditCollection = await audit.open(self.apos, self.options.auditRetentionDays);
   },
 
   methods(self) {
@@ -53,6 +59,14 @@ module.exports = {
           mode: 'draft',
           aposAi: true
         });
+      },
+
+      // The person's own req, at their real role, in draft mode. Only for a
+      // tool whose target keeps its own permission check and writes no
+      // Apostrophe documents (the weekly tasks list). Never for content: that
+      // always goes through `cappedReq`.
+      actingReq(user) {
+        return self.apos.task.getReq({ user, mode: 'draft', aposAi: true });
       },
 
       async recordAudit(entry) {
