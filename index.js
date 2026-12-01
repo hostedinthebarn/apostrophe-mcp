@@ -10,6 +10,8 @@ const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/ser
 const audit = require('./lib/audit');
 const { buildServer } = require('./lib/server');
 const whoami = require('./lib/tools/whoami');
+const { directorySearch } = require('./lib/tools/directory');
+const { rosterDraftNextMonth, rosterGaps } = require('./lib/tools/roster');
 
 const EDITING_ROLES = [ 'contributor', 'editor', 'admin' ];
 
@@ -19,12 +21,39 @@ module.exports = {
     // Claude sends a bearer token, never a cookie, so the CSRF check can't apply.
     csrfExceptions: [ '/mcp' ],
     // The audit log is kept for 12 months.
-    auditRetentionDays: 365
+    auditRetentionDays: 365,
+
+    // Member tools (directory_search, roster_draft_next_month, roster_gaps).
+    // Two locks (ADR 0002): off by default, so they are not in the tool list;
+    // and even when on, every call is refused unless the site's data is marked
+    // as demo data.
+    memberTools: false,
+    // The module that says whether the data is demo data (church-system's
+    // `church-demo`, via its `enabled()`), or your own `async (apos) => boolean`.
+    demoModule: 'church-demo',
+    demoCheck: null,
+    // The record types and module the member tools read, church-system's names.
+    members: {
+      person: 'person',
+      household: 'household',
+      group: 'group',
+      servingRole: 'serving-role',
+      roster: 'roster'
+    },
+    // Where roster-logic comes from (a package name or file URL), and the
+    // site's time zone, for "next month". Both are the site's to set.
+    rosterLogic: '@church-system/roster-logic',
+    timeZone: null,
+    // For tests: a function returning the current time.
+    now: null
   },
 
   async init(self) {
     self.tools = new Map();
     self.addTool(whoami);
+    if (self.options.memberTools) {
+      [ directorySearch, rosterDraftNextMonth, rosterGaps ].forEach(make => self.addTool(make(self)));
+    }
     self.auditCollection = self.apos.db.collection('mcpAudit');
     await audit.ensureIndex(self.auditCollection, self.options.auditRetentionDays);
   },
@@ -53,6 +82,14 @@ module.exports = {
           mode: 'draft',
           aposAi: true
         });
+      },
+
+      // The person's own req, at their real role, in draft mode. Only for a
+      // tool whose target keeps its own permission check and writes no
+      // Apostrophe documents (the weekly tasks list). Never for content: that
+      // always goes through `cappedReq`.
+      actingReq(user) {
+        return self.apos.task.getReq({ user, mode: 'draft', aposAi: true });
       },
 
       async recordAudit(entry) {

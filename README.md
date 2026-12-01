@@ -31,3 +31,14 @@ MIT. Changes reach `main` through pull requests only, and CI must pass.
 - Tools never take a document from the model: `lib/draft.js` loads the draft by `aposDocId` and copies only allowed fields.
 
 Check by hand with the MCP Inspector: `npx @modelcontextprotocol/inspector --cli https://<site>/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list`.
+
+## Member tools, demo data only (LGC-55, step 5)
+
+`directory_search`, `roster_draft_next_month` and `roster_gaps` read member data, so they sit behind two locks (ADR 0002, point 6):
+
+1. **Off unless a setting turns them on.** `memberTools` is `false` by default; off, the tools are not registered and are not in the tool list.
+2. **Refused at run time unless the site's data is marked as demo data.** Every call checks `demoModule` (default `church-demo`, via its `enabled()`), or your own `demoCheck: async (apos) => boolean`. A site with neither is never demo. Refusals are audited as `refused`.
+
+Results carry names, household and serving roles only. Addresses, phone numbers, emails and birth dates are never read. Only people the site lets view the member records (church-system: office administrators) may use them. `roster_draft_next_month` saves a roster in the site's own `draft` status and never publishes or emails; it refuses if the month already has a roster. It uses the site's roster module (`rolesAndNames`, `awayFor`, `history`) and roster-logic's `suggestRoster` and `checkRoster`, so eligibility, away dates and rotation are the site's rules.
+
+Options to set: `memberTools: true`, `rosterLogic` (the roster-logic package name or file URL; default `@church-system/roster-logic`), `timeZone` (for "next month"), and, if the site differs from church-system, `demoModule`, `demoCheck` and `members` (record type and module names). The roster type's `viewRole` and `editRole` must be `contributor` (as for the bulletin) with `publishRole` left at `admin`, or Apostrophe refuses the draft save.
