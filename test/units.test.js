@@ -22,6 +22,8 @@ test('rich text: reads back as plain text', () => {
   const html = '<h2>T</h2><p>a &amp; b &lt;x&gt; &quot;q&quot; &#39;s&#39;&nbsp;z<br />c <a href="https://e.test">link</a></p><ul><li>one</li><li>two</li></ul>';
   assert.equal(text.fromRichText(html), '# T\n\na & b <x> "q" \'s\' z\nc [link](https://e.test)\n\n- one\n- two');
   assert.equal(text.fromRichText(undefined), '');
+  // One pass only: an escaped entity is not decoded twice.
+  assert.equal(text.fromRichText('<p>&amp;lt;b&amp;gt;</p>'), '&lt;b&gt;');
 });
 
 test('clean text, clipping, dates', () => {
