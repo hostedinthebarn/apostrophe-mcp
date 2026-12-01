@@ -31,12 +31,13 @@ async function boot(extra = {}) {
   const apos = await t.create({
     root: module,
     modules: {
-      mcp: { ...mcpModule, options: { ...mcpModule.options, ...extra.options, oauth: { hashKey: 'test-hash-key-test-hash-key', rateLimits: HIGH_LIMITS, ...extra.oauth } } },
+      mcp: { ...mcpModule, ...extra.mcp, options: { ...mcpModule.options, ...extra.mcp?.options, oauth: { hashKey: 'test-hash-key-test-hash-key', rateLimits: HIGH_LIMITS, ...extra.oauth } } },
       article: {
         extend: '@apostrophecms/piece-type',
         options: { alias: 'article' },
         fields: { add: { body: { type: 'string' } } }
-      }
+      },
+      ...extra.modules
     }
   });
   apos.mcp.addTool({

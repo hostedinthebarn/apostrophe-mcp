@@ -14,7 +14,7 @@ module.exports = [
       'comma-dangle': [ 'error', 'never' ],
       'no-var': 'error',
       'prefer-const': 'error',
-      eqeqeq: [ 'error', 'always' ],
+      eqeqeq: [ 'error', 'always', { null: 'ignore' } ],
       'no-unused-vars': [ 'error', { argsIgnorePattern: '^_' } ]
     }
   },

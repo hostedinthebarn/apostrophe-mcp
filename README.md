@@ -45,3 +45,24 @@ The module is its own OAuth 2.1 authorization server. A person adds `https://<si
 Options (module option `oauth`, every default in `lib/oauth/config.js`): `publicUrl` (default: site `baseUrl` + `/mcp`; **required in production if there is no baseUrl**), `loginUrl` (default `/login`; set it to the site's sign-in page), `siteName`, `hashKey` (default: the site's session secret; the module refuses to start with neither), `scopes`, `accessTokenSeconds` (3600), `refreshTokenSeconds` (30 days), `codeSeconds`, `pendingSeconds`, `clientRetentionDays`, `redirectUris`, `allowLoopbackRedirects`, `rateLimits`.
 
 Data access rule: the module reads people only through Apostrophe (`apos.user.find`), and opens only its own `mcp*` collections (the audit log and the OAuth store). A test fails if any other file touches `apos.db` or `.collection(`, or names `aposDocs` or `aposUsersSafe`.
+
+## Weekly task tools (LGC-55, step 4)
+
+`tasks_this_week`, `task_tick` and `task_add` wrap the site's weekly tasks list (church-system's `tasks` module). The list lives in plain collections, so there is no draft or published copy: a tick or a new task is saved the way the site's own `/tasks` screen saves it, under the signed-in person's name.
+
+- These tools call the tasks module with the person's real request, not the contributor-capped one, because the module keeps its own rule (office administrators only) and checks it itself. Anyone it refuses is refused here, and the refusal is audited. They never touch an Apostrophe document.
+- The model supplies only a task id, a title, a weekday and an owner id. The week is always the current one, and the person is never taken from the input.
+- Option `tasksModule` (default `tasks`) names the module; set it to `null` to leave the three tools out.
+
+The tool code never touches the database directly: only `lib/audit.js` (the audit collection) does, and `test/no-direct-db.test.js` fails if anything else does.
+
+## Member tools, demo data only (LGC-55, step 5)
+
+`directory_search`, `roster_draft_next_month` and `roster_gaps` read member data, so they sit behind two locks (ADR 0002, point 6):
+
+1. **Off unless a setting turns them on.** `memberTools` is `false` by default; off, the tools are not registered and are not in the tool list.
+2. **Refused at run time unless the site's data is marked as demo data.** Every call checks `demoModule` (default `church-demo`, via its `enabled()`), or your own `demoCheck: async (apos) => boolean`. A site with neither is never demo. Refusals are audited as `refused`.
+
+Results carry names, household and serving roles only. Addresses, phone numbers, emails and birth dates are never read. Only roles in `memberRoles` (default `admin`, the office) may use them. `roster_draft_next_month` saves a roster in the site's own `draft` status and never publishes or emails; it refuses if the month already has a roster. It uses the site's roster module (`rolesAndNames`, `awayFor`, `history`) and roster-logic's `suggestRoster` and `checkRoster`, so eligibility, away dates and rotation are the site's rules.
+
+Options to set: `memberTools: true`, `rosterLogic` (the roster-logic package name or file URL; default `@church-system/roster-logic`), `timeZone` (for "next month"), and, if the site differs from church-system, `demoModule`, `demoCheck` and `members` (record type and module names). All reads and writes go through the site's piece managers (never the database; a test enforces it) with the person's real-role req: the cap applies to content writes, and these tools are admin-only (`memberRoles`) and demo-only, so no `viewRole` or `editRole` change is needed on the site. `roster_draft_next_month` fixes `status: 'draft'` itself.
