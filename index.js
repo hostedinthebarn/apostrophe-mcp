@@ -10,6 +10,7 @@ const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/ser
 const audit = require('./lib/audit');
 const { buildServer } = require('./lib/server');
 const whoami = require('./lib/tools/whoami');
+const { contentTools } = require('./lib/tools');
 
 const EDITING_ROLES = [ 'contributor', 'editor', 'admin' ];
 
@@ -25,8 +26,21 @@ module.exports = {
   async init(self) {
     self.tools = new Map();
     self.addTool(whoami);
-    self.auditCollection = self.apos.db.collection('mcpAudit');
+    self.auditCollection = audit.collectionFor(self.apos);
     await audit.ensureIndex(self.auditCollection, self.options.auditRetentionDays);
+  },
+
+  handlers(self) {
+    return {
+      'apostrophe:modulesRegistered': {
+        // Once every piece type exists, so a tool is added only for a type the site has.
+        registerContentTools() {
+          for (const tool of contentTools(self.apos, self.options.content, self.options.contentDeps)) {
+            self.addTool(tool);
+          }
+        }
+      }
+    };
   },
 
   methods(self) {
