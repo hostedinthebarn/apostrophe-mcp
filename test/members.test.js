@@ -154,12 +154,12 @@ test('roster_draft_next_month will not overwrite an existing roster, draft or pu
 });
 
 test('a saved roster that has no assignments yet reads as all empty', async () => {
-  await apos.doc.db.insertOne({ _id: 'bare-roster', type: 'roster', month: '2027-05', status: 'draft', title: 'Roster 2027-05' });
+  const bare = await apos.roster.insert(apos.task.getReq(), { ...apos.roster.newInstance(), title: 'x', month: '2027-05' });
   const gaps = JSON.parse((await call(admin.token, 'roster_gaps', { month: '2027-05' })).body);
   assert.equal(gaps.source, 'saved draft roster');
   assert(gaps.gaps.every(gap => gap.type === 'empty'));
   assert(gaps.count > 0);
-  await apos.doc.db.deleteOne({ _id: 'bare-roster' });
+  await apos.roster.delete(apos.task.getReq(), bare);
 });
 
 test('the published history feeds the rotation of the next month', async () => {
@@ -227,7 +227,7 @@ test('a site with no demo module is never demo, and demoCheck replaces the modul
   }
 });
 
-test('people the site does not let see member records (editor, contributor) are refused, even on demo data', async () => {
+test('people whose role is not in memberRoles (editor, contributor) are refused, even on demo data', async () => {
   for (const person of [ editor, contributor ]) {
     for (const [ name, args ] of [ [ 'directory_search', {} ], [ 'roster_gaps', {} ], [ 'roster_draft_next_month', { month: '2027-04' } ] ]) {
       const result = await call(person.token, name, args);
@@ -260,16 +260,9 @@ test('a site with no roster module gets a plain refusal', async () => {
   const configured = apos.mcp.options.members;
   apos.mcp.options.members = { ...configured, roster: 'absent' };
   try {
-    // Permission is checked on the type first, so use a type the person may see.
-    const original = apos.permission.can;
-    apos.permission.can = () => true;
-    try {
-      const result = await call(admin.token, 'roster_gaps');
-      assert.equal(result.isError, true);
-      assert.equal(result.body, 'This site has no servers roster.');
-    } finally {
-      apos.permission.can = original;
-    }
+    const result = await call(admin.token, 'roster_gaps');
+    assert.equal(result.isError, true);
+    assert.equal(result.body, 'This site has no servers roster.');
   } finally {
     apos.mcp.options.members = configured;
   }

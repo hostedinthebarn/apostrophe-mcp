@@ -28,6 +28,8 @@ module.exports = {
     // and even when on, every call is refused unless the site's data is marked
     // as demo data.
     memberTools: false,
+    // Roles allowed to use them (church-system: the office administrators).
+    memberRoles: [ 'admin' ],
     // The module that says whether the data is demo data (church-system's
     // `church-demo`, via its `enabled()`), or your own `async (apos) => boolean`.
     demoModule: 'church-demo',
@@ -54,8 +56,7 @@ module.exports = {
     if (self.options.memberTools) {
       [ directorySearch, rosterDraftNextMonth, rosterGaps ].forEach(make => self.addTool(make(self)));
     }
-    self.auditCollection = self.apos.db.collection('mcpAudit');
-    await audit.ensureIndex(self.auditCollection, self.options.auditRetentionDays);
+    self.auditCollection = await audit.open(self.apos, self.options.auditRetentionDays);
   },
 
   methods(self) {
@@ -82,14 +83,6 @@ module.exports = {
           mode: 'draft',
           aposAi: true
         });
-      },
-
-      // The person's own req, at their real role, in draft mode. Only for a
-      // tool whose target keeps its own permission check and writes no
-      // Apostrophe documents (the weekly tasks list). Never for content: that
-      // always goes through `cappedReq`.
-      actingReq(user) {
-        return self.apos.task.getReq({ user, mode: 'draft', aposAi: true });
       },
 
       async recordAudit(entry) {
