@@ -14,6 +14,7 @@ const { resolveConfig, resolveHashKey, resolveMcpUrl, checkMcpUrl } = require('.
 const { createProvider, OAuthError } = require('./lib/oauth/provider');
 const { CHALLENGE } = require('./lib/oauth/crypto');
 const { oauthRoutes, COOKIE, PATHS } = require('./lib/oauth/routes');
+const { contentTools } = require('./lib/tools');
 const { tasksTools } = require('./lib/tools/tasks');
 const { directorySearch } = require('./lib/tools/directory');
 const { rosterDraftNextMonth, rosterGaps } = require('./lib/tools/roster');
@@ -84,6 +85,19 @@ module.exports = {
     await self.provider.ensureIndexes();
   },
 
+  handlers(self) {
+    return {
+      'apostrophe:modulesRegistered': {
+        // Once every piece type exists, so a tool is added only for a type the site has.
+        registerContentTools() {
+          for (const tool of contentTools(self, self.options.content, self.options.contentDeps)) {
+            self.addTool(tool);
+          }
+        }
+      }
+    };
+  },
+
   methods(self) {
     return {
       // Register a tool: { name, title, description, inputSchema (a zod raw
@@ -114,8 +128,9 @@ module.exports = {
 
       // The person's own req, at their real role, in draft mode. Only for tools
       // whose target keeps its own check or is admin-only and demo-only: the
-      // weekly tasks list, and the member tools (Gary, 2026-12-01). Content
-      // with Apostrophe draft copies always goes through `cappedReq`.
+      // weekly tasks list, the member tools, the bulletin and the media library
+      // (Gary, 2026-12-01). Content with Apostrophe draft copies always goes
+      // through `cappedReq`.
       actingReq(user) {
         return self.apos.task.getReq({ user, mode: 'draft', aposAi: true });
       },

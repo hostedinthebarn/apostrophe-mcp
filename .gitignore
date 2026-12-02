@@ -6,3 +6,5 @@ coverage/
 public/apos-frontend/
 data/
 .DS_Store
+test/support/public/
+test/support/apos-build/

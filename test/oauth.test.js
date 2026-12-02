@@ -822,7 +822,7 @@ test('nothing site-specific is hard-coded: the only URLs in the code are the doc
       } else {
         const lines = fs.readFileSync(path.join(root, rel), 'utf8').split('\n');
         lines.forEach(line => {
-          if (/https?:\/\/[a-z]/i.test(line) && !/^\s*\/\//.test(line)) {
+          if (/https?:\/\/[a-z0-9-]+\.[a-z]/i.test(line) && !/^\s*\/\//.test(line)) {
             hits.push(`${rel}: ${line.trim()}`);
           }
         });

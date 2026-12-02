@@ -26,12 +26,121 @@ function uniqueUri() {
 // test is about them.
 const HIGH_LIMITS = Object.fromEntries([ 'register', 'authorize', 'token', 'unauthenticated' ].map(name => [ name, { max: 100000 } ]));
 
+// Types shaped like church-system's: the weekly bulletin (one record per
+// Sunday, not localized, no draft and published copies), the stock event module
+// with the church's added fields, and a home page with plain fields and a
+// rich-text area.
+function churchLikeModules({ bulletinRoles = 'admin' } = {}) {
+  const handFields = Object.fromEntries([
+    'prayerRequests', 'continuePraying', 'shutIns', 'military', 'devotional', 'announcements', 'figures'
+  ].map(name => [ name, { type: 'string', textarea: true } ]));
+  return {
+    '@apostrophecms/page': {
+      options: { types: [ { name: '@apostrophecms/home-page', label: 'Home' } ] }
+    },
+    '@apostrophecms/home-page': {
+      fields: {
+        add: {
+          heroTitle: { type: 'string' },
+          heroButtonLabel: { type: 'string' },
+          intro: { type: 'string', textarea: true },
+          missionCards: {
+            type: 'array',
+            titleField: 'title',
+            max: 8,
+            fields: { add: { title: { type: 'string', required: true }, text: { type: 'string', textarea: true } } }
+          },
+          latestUrl: { type: 'url' },
+          secretNote: { type: 'string' },
+          story: {
+            type: 'area',
+            options: { widgets: { '@apostrophecms/rich-text': {}, '@apostrophecms/image': {} } }
+          }
+        }
+      }
+    },
+    bulletin: {
+      extend: '@apostrophecms/piece-type',
+      options: {
+        alias: 'bulletin', label: 'Bulletin', localized: false, searchable: false,
+        viewRole: bulletinRoles, editRole: bulletinRoles, publishRole: 'admin'
+      },
+      fields: {
+        add: {
+          weekOf: { type: 'date', required: true },
+          status: { type: 'select', def: 'draft', readOnly: true, choices: [ { label: 'Draft', value: 'draft' }, { label: 'Signed off', value: 'signedOff' } ] },
+          overflowOverride: { type: 'boolean', def: false, readOnly: true },
+          figuresDate: { type: 'date' },
+          ...handFields
+        }
+      },
+      handlers(self) {
+        return {
+          beforeSave: {
+            sunday(req, doc) {
+              if (new Date(`${doc.weekOf}T12:00:00Z`).getUTCDay() !== 0) {
+                throw self.apos.error('invalid', 'A bulletin is for a Sunday. Pick the Sunday it is for.');
+              }
+            }
+          },
+          beforeInsert: {
+            async oneAWeek(req, doc) {
+              if (await self.apos.doc.db.findOne({ type: self.name, weekOf: doc.weekOf })) {
+                throw self.apos.error('invalid', 'There is already a bulletin for that Sunday.');
+              }
+            }
+          }
+        };
+      }
+    },
+    '@apostrophecms/event': {
+      improve: '@apostrophecms/event',
+      options: { alias: 'event' },
+      fields: {
+        add: {
+          place: { type: 'string' },
+          publicEvent: { type: 'boolean', def: true },
+          regularService: { type: 'boolean', def: false },
+          announceFrom: { type: 'date' },
+          notifyFacebook: { type: 'boolean', def: true },
+          status: {
+            type: 'select',
+            def: 'scheduled',
+            choices: [ { label: 'Scheduled', value: 'scheduled' }, { label: 'Changed', value: 'changed' }, { label: 'Cancelled', value: 'cancelled' } ]
+          },
+          eventGroupId: { type: 'string', hidden: true, readOnly: true },
+          isClone: { type: 'boolean', hidden: true, readOnly: true },
+          seriesException: { type: 'boolean', hidden: true, readOnly: true }
+        }
+      },
+      handlers(self) {
+        return {
+          beforeSave: {
+            // As church-system does: a direct save of one occurrence of a series is a one-off.
+            async markSeriesException(req, piece) {
+              if (piece.aposMode !== 'draft' || !piece.eventGroupId || !piece._id) {
+                return;
+              }
+              const stored = await self.apos.doc.db.findOne({ _id: piece._id });
+              if (stored && !stored.seriesException && (stored.startDate !== piece.startDate || stored.title !== piece.title)) {
+                piece.seriesException = true;
+              }
+            }
+          }
+        };
+      }
+    },
+    '@apostrophecms/event-page': {}
+  };
+}
+
 async function boot(extra = {}) {
   process.env.APOS_MONGODB_URI = uniqueUri();
   const apos = await t.create({
     root: module,
     modules: {
       mcp: { ...mcpModule, ...extra.mcp, options: { ...mcpModule.options, ...extra.mcp?.options, oauth: { hashKey: 'test-hash-key-test-hash-key', rateLimits: HIGH_LIMITS, ...extra.oauth } } },
+      ...(extra.bare ? {} : churchLikeModules(extra)),
       article: {
         extend: '@apostrophecms/piece-type',
         options: { alias: 'article' },
@@ -135,4 +244,17 @@ async function waitFor(fn, timeout = 3000) {
   }
 }
 
-module.exports = { boot, makeUser, connect, rpc, waitFor, destroy: t.destroy };
+// Calls a tool through the official client and parses the answer.
+async function run(client, name, args = {}) {
+  const result = await client.callTool({ name, arguments: args });
+  const text = result.content[0].text;
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // an error message, not JSON
+  }
+  return { isError: Boolean(result.isError), text, json };
+}
+
+module.exports = { boot, makeUser, connect, rpc, waitFor, run, destroy: t.destroy };
