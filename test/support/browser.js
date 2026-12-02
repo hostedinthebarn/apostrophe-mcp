@@ -60,18 +60,15 @@ class Browser {
       body: JSON.stringify({ username, password, session: true })
     });
     this.remember(res);
+    // fetch resolves at the headers; express-session saves the session only
+    // when the response ends. Reading the body first means the session exists
+    // before the next request. (Without this, that request could find no
+    // session, be handed a new empty one, and replace the cookie.)
+    await res.text();
     if (res.status !== 200) {
       throw new Error(`sign-in failed: ${res.status}`);
     }
-    // Wait until the session can be read back, as a person's next click would.
-    for (let tries = 0; tries < 40; tries++) {
-      const who = await fetch(new URL('/api/v1/@apostrophecms/login/whoami', this.base), { headers: this.header() });
-      if (who.status === 200) {
-        return this;
-      }
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
-    throw new Error('the session never became visible after sign-in');
+    return this;
   }
 }
 
