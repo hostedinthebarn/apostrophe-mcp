@@ -32,6 +32,40 @@ MIT. Changes reach `main` through pull requests only, and CI must pass.
 
 Check by hand with the MCP Inspector: `npx @modelcontextprotocol/inspector --cli https://<site>/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list`.
 
+## Content tools (LGC-55, step 3)
+
+`bulletin_get_week`, `bulletin_update_draft`, `events_list`, `event_get`, `event_create_draft`, `event_update_draft`, `page_areas_get`, `page_area_update_draft` and `image_upload`. None publishes, archives or deletes. Every write goes through `lib/draft.js` with an explicit list of fields, names the document by `aposDocId`, and never reads `_id`, `aposMode`, `_publish`, `archived` or `visibility` from the input. Rich text is built from plain text (paragraphs, `- ` lists, `**bold**`, `*italic*`, `[label](https://link)`) with everything escaped, so HTML from the model is shown as text.
+
+The package works only through Apostrophe's own APIs with the capped request. `test/no-direct-db.test.js` fails if any file other than `lib/audit.js` touches the database directly.
+
+Which types, fields and pages are editable comes from the module's `content` option. The defaults match church-system; a site's `fields` replaces the default list, and `false` switches a group off (`bulletin`, `events`, `pages`, `images`). A group whose piece type isn't registered adds no tools.
+
+```js
+mcp: {
+  options: {
+    content: {
+      timeZone: 'America/Chicago',          // for "today" and "this Sunday"
+      bulletin: { type: 'bulletin', dateField: 'weekOf', fields: { devotional: 'longtext' } },
+      events: { type: '@apostrophecms/event', fields: { title: 'text', startDate: 'date' } },
+      pages: { home: { type: '@apostrophecms/home-page', fields: { heroTitle: 'text', story: 'richtext' } } },
+      images: { maxBytes: 5 * 1024 * 1024, allowUrls: false, allowedHosts: [] }
+    }
+  }
+}
+```
+
+Field words: `text`, `longtext`, `date`, `time`, `boolean`, `url`, `richtext` (pages), a list of allowed values, or `{ array: { sub: 'text' }, max }`.
+
+No change to the site's permissions is needed. Where Apostrophe keeps draft and published copies (events, pages), the tools run with the person's permissions capped at contributor. Two things have no draft copy, so they run as the person's real role (`actingReq`) and keep to drafts themselves:
+
+- **The bulletin** (not localized, admin-only). The tool forces `status: 'draft'` on every save and refuses to edit a week that is signed off or printed, since an edit would change the live bulletin. Only people Apostrophe lets edit the bulletin (admins) can use it.
+- **Pictures.** `image_upload` adds to the media library the normal way. A picture in the library shows nowhere until a person puts it on a page or event and publishes that.
+
+Other notes:
+
+- **Repeating events:** one occurrence is changed at a time; asking for a whole series is refused. Editing one occurrence marks it as edited on its own, if the site's event type does that on save.
+- Fetching a picture from a web address is off. Turn on `allowUrls` and name `allowedHosts`: https only, no private or loopback address, no redirects, size and time limits.
+
 ## Weekly task tools (LGC-55, step 4)
 
 `tasks_this_week`, `task_tick` and `task_add` wrap the site's weekly tasks list (church-system's `tasks` module). The list lives in plain collections, so there is no draft or published copy: a tick or a new task is saved the way the site's own `/tasks` screen saves it, under the signed-in person's name.
