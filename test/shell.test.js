@@ -22,7 +22,7 @@ const text = result => result.content[0].text;
 
 test('the shell is an Apostrophe module with the mcp alias and csrf exception', () => {
   assert.equal(apos.mcp.options.alias, 'mcp');
-  assert.deepEqual(apos.mcp.options.csrfExceptions, [ '/mcp' ]);
+  assert(apos.mcp.options.csrfExceptions.includes('/mcp'));
 });
 
 test('whoami round-trips through the official MCP client, as the person, capped at contributor', async () => {
@@ -43,15 +43,42 @@ test('whoami round-trips through the official MCP client, as the person, capped 
   assert.equal(entry.role, 'admin');
 });
 
-test('a call without a token is refused with 401 and audited', async () => {
+test('a call without a token is refused with 401 and logged, but not written to the database', async () => {
+  const logged = [];
+  const original = apos.mcp.logWarn;
+  apos.mcp.logWarn = (...args) => logged.push(args);
+  const before = await apos.mcp.auditCollection.countDocuments();
   await assert.rejects(rpc(apos, null, { jsonrpc: '2.0', id: 1, method: 'tools/list' }), error => {
     assert.equal(error.status, 401);
     return true;
   });
-  const entry = await waitFor(async () => (await entries({ reason: 'not signed in' }))[0]);
-  assert.equal(entry.userId, null);
-  assert.equal(entry.tool, 'tools/list');
-  assert.equal(entry.outcome, 'refused');
+  apos.mcp.logWarn = original;
+  assert.equal(logged[0][0], 'mcp-unauthenticated');
+  assert.equal(logged[0][1].tool, 'tools/list');
+  assert.equal(await apos.mcp.auditCollection.countDocuments(), before);
+});
+
+test('a failed audit write is logged, never thrown', async () => {
+  const errors = [];
+  const { logError, auditCollection } = apos.mcp;
+  const insertOne = auditCollection.insertOne;
+  apos.mcp.logError = (...args) => errors.push(args);
+  auditCollection.insertOne = async () => {
+    throw new Error('disk full');
+  };
+  const client = await connect(apos, admin.token);
+  const result = await client.callTool({ name: 'whoami', arguments: {} });
+  assert.equal(result.isError, undefined);
+  await client.close();
+  auditCollection.insertOne = async () => {
+    throw 'plain';
+  };
+  await apos.mcp.recordAudit({ tool: 'x', outcome: 'ok' });
+  auditCollection.insertOne = insertOne;
+  apos.mcp.logError = logError;
+  assert.equal(errors[0][0], 'audit-write-failed');
+  assert.equal(errors[0][1].message, 'disk full');
+  assert.equal(errors[1][1].message, 'plain');
 });
 
 test('a non-editing role (guest) is refused with 403 and audited', async () => {
@@ -194,14 +221,14 @@ test('writes are marked as AI-assisted and carry the real person', async () => {
 
 test('administrators can read the audit log; others cannot; filters and limits apply', async () => {
   await assert.rejects(apos.http.get('/mcp/audit'), error => error.status === 401);
-  await assert.rejects(apos.http.get('/mcp/audit', { headers: { Authorization: `Bearer ${contributor.token}` } }), error => error.status === 403);
+  await assert.rejects(apos.http.get('/mcp/audit', { headers: { Authorization: `Bearer ${contributor.aposToken}` } }), error => error.status === 403);
   const body = await apos.http.get('/mcp/audit?outcome=refused&limit=2&tool=always_refuses', {
-    headers: { Authorization: `Bearer ${admin.token}` }
+    headers: { Authorization: `Bearer ${admin.aposToken}` }
   });
   assert.equal(body.entries.length, 1);
   assert.equal(body.entries[0].tool, 'always_refuses');
   assert.equal(body.entries[0]._id, undefined);
-  const all = await apos.http.get('/mcp/audit', { headers: { Authorization: `Bearer ${admin.token}` } });
+  const all = await apos.http.get('/mcp/audit', { headers: { Authorization: `Bearer ${admin.aposToken}` } });
   assert(all.entries.length > 5);
   assert(all.entries[0].createdAt >= all.entries[1].createdAt);
 });
@@ -228,11 +255,12 @@ test('the list helper caps its limit and ignores unknown or non-string filters',
   assert(defaults.length > 0);
 });
 
-test('authenticate can be replaced: the OAuth layer will do this', async () => {
+test('authenticate can be replaced', async () => {
   const other = await boot();
   other.mcp.authenticate = async () => null;
+  const logged = [];
+  other.mcp.logWarn = (...args) => logged.push(args);
   await assert.rejects(rpc(other, null, {}), error => error.status === 401);
-  const entry = await waitFor(async () => (await other.mcp.auditCollection.find({ reason: 'not signed in' }).toArray())[0]);
-  assert.equal(entry.tool, null);
+  assert.equal(logged[0][1].tool, null);
   await destroy(other);
 });

@@ -27,10 +27,24 @@ MIT. Changes reach `main` through pull requests only, and CI must pass.
 
 - Every call runs as the signed-in person with permissions capped at contributor, in draft mode and marked AI-assisted. Apostrophe refuses any publish.
 - Every tool call, refusals included, is written to the `mcpAudit` collection and to the structured log. Administrators read it at `GET /mcp/audit` (filters `userId`, `tool`, `outcome`, `limit`). Records older than `auditRetentionDays` (default 365) expire.
-- Until the OAuth layer lands, sign-in is Apostrophe's own bearer token. Override `authenticate(req)` to change it.
 - Tools never take a document from the model: `lib/draft.js` loads the draft by `aposDocId` and copies only allowed fields.
 
 Check by hand with the MCP Inspector: `npx @modelcontextprotocol/inspector --cli https://<site>/mcp --transport http --header "Authorization: Bearer <token>" --method tools/list`.
+
+## Status: OAuth for Claude custom connectors (LGC-55, step 2)
+
+The module is its own OAuth 2.1 authorization server. A person adds `https://<site>/mcp` in Claude, signs in through the **site's own login** (an Apostrophe session; the church site uses an emailed link), and sees a consent screen that says Claude can save drafts as them and cannot publish or delete.
+
+- Discovery: `/.well-known/oauth-protected-resource` (and `/mcp`), `/.well-known/oauth-authorization-server`. An unauthenticated `POST /mcp` is a 401 with `WWW-Authenticate: Bearer resource_metadata="..."`.
+- `/register` (dynamic client registration, public clients), `/oauth/authorize`, `/oauth/consent`, `/oauth/token`. Authorization code with PKCE S256 only. Refresh tokens rotate; a used one is `invalid_grant` and withdraws the connection. Redirect addresses: `https://claude.ai/api/mcp/auth_callback` and loopback (`localhost`, `127.0.0.1`, `[::1]`, any port).
+- Only keyed hashes of tokens and codes are stored (`mcpOauth*` collections, with TTL indexes). The person is loaded fresh through Apostrophe on every call, so a deactivated, deleted or demoted user loses access at once.
+- Administrators: `GET /mcp/connections` lists connections; `POST /mcp/connections/:id/revoke` cuts one (Apostrophe's own bearer token or session; CSRF applies).
+- Rate limits on `/register`, `/oauth/authorize`, `/oauth/token` and unauthenticated `/mcp`. Behind a proxy or tunnel, set Apostrophe's `trustProxy` so `req.ip` is the caller, not the proxy.
+- Unauthenticated refusals go to the structured log only; the audit collection holds authenticated calls.
+
+Options (module option `oauth`, every default in `lib/oauth/config.js`): `publicUrl` (default: site `baseUrl` + `/mcp`; **required in production if there is no baseUrl**), `loginUrl` (default `/login`; set it to the site's sign-in page), `siteName`, `hashKey` (default: the site's session secret; the module refuses to start with neither), `scopes`, `accessTokenSeconds` (3600), `refreshTokenSeconds` (30 days), `codeSeconds`, `pendingSeconds`, `clientRetentionDays`, `redirectUris`, `allowLoopbackRedirects`, `rateLimits`.
+
+Data access rule: the module reads people only through Apostrophe (`apos.user.find`), and opens only its own `mcp*` collections (the audit log and the OAuth store). A test fails if any other file touches `apos.db` or `.collection(`, or names `aposDocs` or `aposUsersSafe`.
 
 ## Content tools (LGC-55, step 3)
 

@@ -5,10 +5,11 @@ const path = require('node:path');
 
 // The rule (Gary, 2026-12-01): the MCP works through Apostrophe's server-side
 // APIs, never straight against MongoDB, so permissions, draft mode and hooks
-// always run. The only file allowed to touch the database is lib/audit.js, for
-// the MCP's own audit collection.
+// always run. The only files allowed to touch the database are lib/audit.js (the
+// MCP's own audit collection) and lib/oauth/provider.js (its own OAuth store,
+// `mcpOauth*`).
 const ROOT = path.join(__dirname, '..');
-const ALLOWED = [ path.join('lib', 'audit.js') ];
+const ALLOWED = [ path.join('lib', 'audit.js'), path.join('lib', 'oauth', 'provider.js') ];
 const FORBIDDEN = [
   [ /\bapos\.db\b/, 'apos.db' ],
   [ /\bdoc\.db\b/, 'apos.doc.db' ],
@@ -24,7 +25,7 @@ function sources(dir) {
   });
 }
 
-test('no file but lib/audit.js reaches for the database directly', () => {
+test('no file but lib/audit.js and the OAuth store reaches for the database directly', () => {
   const files = [ path.join(ROOT, 'index.js'), ...sources(path.join(ROOT, 'lib')) ]
     .filter(file => !ALLOWED.includes(path.relative(ROOT, file)));
   assert(files.length > 3);

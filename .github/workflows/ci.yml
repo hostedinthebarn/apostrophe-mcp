@@ -25,5 +25,7 @@ jobs:
       # No dependencies yet; npm ci starts once the build adds a lockfile.
       - name: Install
         run: if [ -f package-lock.json ]; then npm ci --ignore-scripts --no-audit --no-fund; fi
+      - name: Lint
+        run: npm run lint
       - name: Test, and check what would be published
         run: npm test
