@@ -337,7 +337,9 @@ test('authorize: someone not signed in is sent to the login page, and taken on t
   assert.equal(home.status, 302);
   assert.equal(home.location, '/oauth/consent');
   // Not for assets, the API, other methods or non-pages.
+  // Consent has been shown once, so browsing on is not bounced again.
   assert.notEqual((await browser.get('/oauth/consent')).status, 302);
+  assert.notEqual((await browser.get('/')).location, '/oauth/consent');
   assert.notEqual((await browser.get('/api/v1/@apostrophecms/login/whoami', { headers: { accept: 'application/json' } })).location, '/oauth/consent');
   assert.notEqual((await browser.get('/favicon.ico', { headers: { accept: 'image/png' } })).location, '/oauth/consent');
 });
@@ -395,6 +397,58 @@ test('consent: an expired request is refused', async () => {
   await b.get(authorizeUrl(client, challenge));
   await apos.mcp.provider.collections.pending.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1000) } });
   assert.equal((await b.get('/oauth/consent')).status, 400);
+  assert.equal(b.cookies.has('mcp_oauth_pending'), false);
+});
+
+test('a stale or unknown cookie never traps someone: at most nothing, and the cookie is cleared', async () => {
+  const client = await register();
+  const { challenge } = pkce();
+
+  // Unknown id.
+  const unknown = await new Browser(base).signIn('contributor');
+  unknown.cookies.set('mcp_oauth_pending', 'no-such-request');
+  const first = await unknown.get('/');
+  assert.notEqual(first.location, '/oauth/consent');
+  assert.equal(unknown.cookies.has('mcp_oauth_pending'), false);
+
+  // A request that has expired.
+  const old = await new Browser(base).signIn('contributor');
+  await old.get(authorizeUrl(client, challenge));
+  await apos.mcp.provider.collections.pending.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+  assert.notEqual((await old.get('/')).location, '/oauth/consent');
+  assert.equal(old.cookies.has('mcp_oauth_pending'), false);
+
+  // An abandoned request redirects once, then the person browses freely.
+  const walker = await new Browser(base).signIn('contributor');
+  await walker.get(authorizeUrl(client, challenge));
+  assert.equal((await walker.get('/')).location, '/oauth/consent');
+  assert.equal((await walker.get('/oauth/consent')).status, 200);
+  assert.notEqual((await walker.get('/')).location, '/oauth/consent');
+  assert.notEqual((await walker.get('/')).location, '/oauth/consent');
+  // And can still go to the consent page by hand.
+  assert.equal((await walker.get('/oauth/consent')).status, 200);
+
+  // The form posted with a dead cookie clears it too.
+  const poster = await new Browser(base).signIn('contributor');
+  poster.cookies.set('mcp_oauth_pending', 'gone');
+  assert.equal((await poster.post('/oauth/consent', { decision: 'allow' })).status, 400);
+  assert.equal(poster.cookies.has('mcp_oauth_pending'), false);
+  const getter = await new Browser(base).signIn('contributor');
+  getter.cookies.set('mcp_oauth_pending', 'gone');
+  assert.equal((await getter.get('/oauth/consent')).status, 400);
+  assert.equal(getter.cookies.has('mcp_oauth_pending'), false);
+});
+
+test('a database error while resuming is passed on, not swallowed', async () => {
+  const browser = await new Browser(base).signIn('contributor');
+  browser.cookies.set('mcp_oauth_pending', 'x');
+  const { getPending } = apos.mcp.provider;
+  apos.mcp.provider.getPending = async () => {
+    throw new Error('db down');
+  };
+  const res = await browser.get('/');
+  apos.mcp.provider.getPending = getPending;
+  assert.equal(res.status, 500);
 });
 
 test('token: the happy path returns short-lived access and a refresh token, never stored raw', async () => {

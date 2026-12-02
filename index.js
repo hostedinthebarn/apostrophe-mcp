@@ -244,7 +244,7 @@ module.exports = {
     };
   },
 
-  middleware() {
+  middleware(self) {
     return {
       // Apostrophe answers 401 to any bearer token it did not issue, on every
       // route. Ours are different, so on /mcp the header is taken out of its
@@ -265,11 +265,25 @@ module.exports = {
       // wherever that page sends them. If an authorization request is waiting
       // in their browser, take them on to the consent screen.
       resumeAuthorization: {
-        middleware(req, res, next) {
-          const waiting = req.method === 'GET' && req.user && req.cookies?.[COOKIE]
-            && !req.path.startsWith('/oauth/') && !req.path.startsWith('/api/')
-            && /text\/html/.test(req.get('accept'));
-          return waiting ? res.redirect(302, PATHS.consent) : next();
+        async middleware(req, res, next) {
+          try {
+            const waiting = req.method === 'GET' && req.user && req.cookies?.[COOKIE]
+              && !req.path.startsWith('/oauth/') && !req.path.startsWith('/api/')
+              && /text\/html/.test(req.get('accept'));
+            if (!waiting) {
+              return next();
+            }
+            const pending = await self.provider.getPending(req.cookies[COOKIE]);
+            if (!pending) {
+              // Stale or unknown: forget it rather than bounce the person.
+              res.clearCookie(COOKIE, { path: '/' });
+              return next();
+            }
+            // Once per request: after the consent page has been shown, browse freely.
+            return pending.shownAt ? next() : res.redirect(302, PATHS.consent);
+          } catch (error) {
+            return next(error);
+          }
         }
       }
     };
