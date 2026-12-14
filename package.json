@@ -56,6 +56,8 @@
     "i18next": "^26.3.4",
     "test-exclude": {
       "minimatch": "^11.0.12"
-    }
+    },
+    "mongodb": "^7.8.0",
+    "css-what": "^8.1.0"
   }
 }

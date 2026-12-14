@@ -35,7 +35,17 @@ test.after(async () => {
 
 const entries = (query = {}) => apos.mcp.auditCollection.find(query).sort({ createdAt: 1 }).toArray();
 const raw = (query) => apos.doc.db.find(query).toArray();
-const lastAudit = async tool => (await entries({ tool })).at(-1);
+// The audit write finishes just after the answer is sent, so wait for the
+// entry this call made: the newest one, not returned before, that matches.
+const seenAudits = new Set();
+const lastAudit = (tool, match) => waitFor(async () => {
+  const entry = (await entries({ tool })).at(-1);
+  if (!entry || seenAudits.has(String(entry._id)) || Object.entries(match).some(([ key, value ]) => entry[key] !== value)) {
+    return null;
+  }
+  seenAudits.add(String(entry._id));
+  return entry;
+});
 
 // The published copies of one logical document, as stored.
 const published = aposDocId => apos.doc.db.findOne({ aposDocId, aposMode: 'published' });
@@ -129,10 +139,8 @@ test('bulletin: saves the typed boxes as a draft record, then changes only what 
 
   const read = await run(adminClient, 'bulletin_get_week', { weekOf: '2026-12-06' });
   assert.equal(read.json.fields.announcements, '- Singing Sunday');
-  const record = await lastAudit('bulletin_update_draft');
-  assert.equal(record.outcome, 'ok');
+  const record = await lastAudit('bulletin_update_draft', { outcome: 'ok', created: false });
   assert.equal(record.docId, made.json.aposDocId);
-  assert.equal(record.created, false);
 });
 
 test('bulletin: no input can sign a week off, and the status stays draft', async () => {
@@ -168,7 +176,7 @@ test('bulletin: a week that is signed off or printed is refused and left exactly
     assert.equal(result.isError, true, status);
     assert.match(result.text, /signed off or printed/);
     assert.equal(JSON.stringify(await apos.doc.db.findOne({ type: 'bulletin', weekOf: week })), before);
-    assert.equal((await lastAudit('bulletin_update_draft')).outcome, 'refused');
+    assert(await lastAudit('bulletin_update_draft', { outcome: 'refused' }));
     // Reading it is still fine
     assert.equal((await run(adminClient, 'bulletin_get_week', { weekOf: week })).json.status, status);
   }
@@ -180,7 +188,7 @@ test('bulletin: a contributor or editor is refused, since only admins may see or
     const c = await connect(apos, token);
     const write = await run(c, 'bulletin_update_draft', { weekOf: '2027-03-07', fields: { devotional: 'x' } });
     assert.equal(write.isError, true);
-    assert.equal((await lastAudit('bulletin_update_draft')).outcome, 'refused');
+    assert(await lastAudit('bulletin_update_draft', { outcome: 'refused' }));
     await c.close();
   }
   assert.equal((await raw({ type: 'bulletin', weekOf: '2027-03-07' })).length, 0);
@@ -201,14 +209,14 @@ test('bulletin: control characters are stripped and a long box is refused', asyn
   assert.equal(clean.json.fields.military, 'ab\nc');
   const long = await run(adminClient, 'bulletin_update_draft', { weekOf: '2026-12-27', fields: { military: 'x'.repeat(10001) } });
   assert.equal(long.isError, true);
-  assert.equal((await lastAudit('bulletin_update_draft')).outcome, 'refused');
+  assert(await lastAudit('bulletin_update_draft', { outcome: 'refused' }));
 });
 
 test('bulletin: refusals say why (not a Sunday, nothing to change, bad date, bad figures date)', async () => {
   const monday = await run(adminClient, 'bulletin_update_draft', { weekOf: '2026-12-07', fields: { devotional: 'x' } });
   assert.equal(monday.isError, true);
   assert.match(monday.text, /Sunday/);
-  assert.equal((await lastAudit('bulletin_update_draft')).outcome, 'refused');
+  assert(await lastAudit('bulletin_update_draft', { outcome: 'refused' }));
   assert.equal((await raw({ type: 'bulletin', weekOf: '2026-12-07' })).length, 0);
 
   const nothing = await run(adminClient, 'bulletin_update_draft', { weekOf: '2026-12-06', fields: { status: 'signedOff' } });
@@ -247,7 +255,7 @@ test('events: create is a draft only, and nothing is published', async () => {
   assert.equal(draft.dateType, 'single');
   assert.equal(draft.place, 'Fellowship hall');
   assert.equal(draft.updatedBy.username, 'contributor');
-  assert.equal((await lastAudit('event_create_draft')).docId, id);
+  assert(await lastAudit('event_create_draft', { docId: id }));
 });
 
 test('events: create refuses a missing title or date, a bad time and a bad status', async () => {
@@ -316,15 +324,15 @@ test('events: input that asks to publish, edit the live copy or archive changes 
   assert.equal(draft.type, '@apostrophecms/event');
   assert.equal(draft.visibility, 'public');
   assert.equal((await raw({ aposDocId: seeded.aposDocId })).length, 2);
-  assert.equal((await lastAudit('event_update_draft')).outcome, 'refused');
+  assert(await lastAudit('event_update_draft', { outcome: 'refused' }));
 });
 
 test('events: an unknown or missing id is refused', async () => {
   const missing = await run(client, 'event_update_draft', { aposDocId: 'nope', title: 'x' });
   assert.equal(missing.isError, true);
-  assert.equal((await lastAudit('event_update_draft')).outcome, 'refused');
+  assert(await lastAudit('event_update_draft', { outcome: 'refused' }));
   assert.equal((await run(client, 'event_get', { aposDocId: 'nope' })).isError, true);
-  assert.equal((await lastAudit('event_get')).outcome, 'refused');
+  assert(await lastAudit('event_get', { outcome: 'refused' }));
   const nothing = await run(client, 'event_update_draft', { aposDocId: 'nope' });
   assert.match(nothing.text, /at least one thing/);
 });
@@ -348,7 +356,7 @@ test('events: a repeating series is changed one occurrence at a time, never as a
   const whole = await run(client, 'event_update_draft', { aposDocId: second.aposDocId, title: 'All of them', scope: 'following' });
   assert.equal(whole.isError, true);
   assert.match(whole.text, /one occurrence/);
-  assert.equal((await lastAudit('event_update_draft')).outcome, 'refused');
+  assert(await lastAudit('event_update_draft', { outcome: 'refused' }));
   assert.equal((await draftOf(second.aposDocId)).title, 'Sunday worship');
 
   const one = await run(client, 'event_update_draft', { aposDocId: second.aposDocId, title: 'Guest speaker', scope: 'this' });
@@ -383,7 +391,7 @@ test('events: list is dated, paged and capped; get has the full description', as
   assert.equal(defaults.json.limit, 20);
   const get = await run(client, 'event_get', { aposDocId: first.json.events[0].aposDocId });
   assert.equal(get.json.description, long);
-  assert.equal((await lastAudit('events_list')).outcome, 'ok');
+  assert(await lastAudit('events_list', { outcome: 'ok' }));
   assert.equal((await run(client, 'events_list', { limit: 51 })).isError, true);
 });
 
@@ -542,7 +550,7 @@ test('image_upload: base64 becomes an attachment and an image in the media libra
   assert.equal(image.attachment.extension, 'png');
   assert.equal(image.attachment.group, 'images');
   assert.equal(image.updatedBy.username, 'admin');
-  const record = await lastAudit('image_upload');
+  const record = await lastAudit('image_upload', { outcome: 'ok' });
   assert.equal(record.docId, id);
   assert.equal(record.source, 'upload');
 });
@@ -604,7 +612,7 @@ test('image_upload: an account that may not add pictures is refused before anyth
   const result = await run(client, 'image_upload', { title: 'x', dataBase64: PNG });
   assert.equal(result.isError, true);
   assert.match(result.text, /cannot add pictures/);
-  assert.equal((await lastAudit('image_upload')).outcome, 'refused');
+  assert(await lastAudit('image_upload', { outcome: 'refused' }));
   assert.equal(await apos.attachment.db.countDocuments(), attachments);
 });
 
