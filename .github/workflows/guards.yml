@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
       - name: Take the guards from the base branch, into a fresh folder
         env:
@@ -79,15 +79,15 @@ jobs:
           if [ "$PAYLOAD_DIR" != none ] && [ -z "$BUILD_CMD" ]; then echo "::error::BUILD_CMD is empty"; exit 1; fi
           echo "run=true" >> "$GITHUB_OUTPUT"
       - if: steps.cfg.outputs.run == 'true' && env.PAYLOAD_DIR != 'none'
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - if: steps.cfg.outputs.run == 'true' && env.PAYLOAD_DIR != 'none' && env.STACK == 'node'
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: npm }
       - if: steps.cfg.outputs.run == 'true' && env.PAYLOAD_DIR != 'none' && env.STACK == 'node'
         run: npm ci
       - if: steps.cfg.outputs.run == 'true' && env.PAYLOAD_DIR != 'none' && env.STACK == 'python'
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - if: steps.cfg.outputs.run == 'true' && env.PAYLOAD_DIR != 'none'
         run: ${{ env.BUILD_CMD }}
       # A tar keeps each entry's type, so the payload check's symlink rule can fire.
@@ -95,7 +95,7 @@ jobs:
         name: Pack the payload as built
         run: tar -cf "$RUNNER_TEMP/payload.tar" "$PAYLOAD_DIR"
       - if: steps.cfg.outputs.run == 'true' && env.PAYLOAD_DIR != 'none'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: payload
           path: ${{ runner.temp }}/payload.tar
@@ -129,7 +129,7 @@ jobs:
           exit 1
       # Only git objects are read from this checkout; nothing from the PR is executed in this job.
       - if: steps.cfg.outputs.run == 'true' && env.PAYLOAD_DIR != 'none'
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
       - if: steps.cfg.outputs.run == 'true' && env.PAYLOAD_DIR != 'none'
         name: Take the guards from the base branch, into a fresh folder
@@ -143,7 +143,7 @@ jobs:
             else git show "HEAD:$f" > "$G/${f##*/}"; fi
           done
       - if: steps.cfg.outputs.run == 'true' && env.PAYLOAD_DIR != 'none'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: payload, path: '${{ runner.temp }}/a' }
       - if: steps.cfg.outputs.run == 'true' && env.PAYLOAD_DIR != 'none'
         name: Reject links and stray paths, then unpack
@@ -182,15 +182,15 @@ jobs:
           if [ "$PAYLOAD_DIR" != none ] && [ -z "$BUILD_CMD" ]; then echo "::error::BUILD_CMD is empty"; exit 1; fi
           echo "run=true" >> "$GITHUB_OUTPUT"
       - if: steps.cfg.outputs.run == 'true'
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - if: steps.cfg.outputs.run == 'true' && env.STACK == 'node'
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
       - if: steps.cfg.outputs.run == 'true' && env.STACK == 'node'
         run: npm audit --audit-level=high   # reads the lockfile, no npm ci. Covers dev deps too.
       - if: steps.cfg.outputs.run == 'true' && env.STACK == 'python'
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # The lockfile, exported with hashes, checked by pip-audit without installing anything (dev deps included).
       - if: steps.cfg.outputs.run == 'true' && env.STACK == 'python'
         run: |
@@ -213,10 +213,10 @@ jobs:
           if [ "$PAYLOAD_DIR" != none ] && [ -z "$BUILD_CMD" ]; then echo "::error::BUILD_CMD is empty"; exit 1; fi
           echo "run=true" >> "$GITHUB_OUTPUT"
       - if: steps.cfg.outputs.run == 'true'
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - if: steps.cfg.outputs.run == 'true' && env.STACK == 'node'
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: npm }
       # rules/coding.md: every JS/TS repo has ESLint and a `lint` script (typecheck, then eslint --max-warnings 0).
       - if: steps.cfg.outputs.run == 'true' && env.STACK == 'node'
@@ -226,7 +226,7 @@ jobs:
           node -e 'const s=require("./package.json").scripts||{}; if(!s.lint){console.error("package.json has no lint script (rules/coding.md: ESLint is a staple)");process.exit(1)}'
           npm run lint
       - if: steps.cfg.outputs.run == 'true' && env.STACK == 'python'
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - if: steps.cfg.outputs.run == 'true' && env.STACK == 'python'
         run: |
           uv sync --frozen
@@ -237,6 +237,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: bash scripts/ci/test-guards.sh
