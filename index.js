@@ -276,6 +276,24 @@ module.exports = {
         }
       },
 
+      // Apostrophe 4.35 added a core OAuth module whose routes sit on the same
+      // `/.well-known/` paths and answer 404 while no core resource is on, so a
+      // route of ours would never be reached. Middleware runs before any route.
+      wellKnown: {
+        middleware(req, res, next) {
+          if (req.method !== 'GET') {
+            return next();
+          }
+          if (req.path === '/.well-known/oauth-authorization-server') {
+            return res.json(self.authorizationServerMetadata(req));
+          }
+          if (req.path === '/.well-known/oauth-protected-resource' || req.path === '/.well-known/oauth-protected-resource/mcp') {
+            return res.json(self.protectedResourceMetadata(req));
+          }
+          return next();
+        }
+      },
+
       // After signing in through the site's own page, the person lands
       // wherever that page sends them. If an authorization request is waiting
       // in their browser, take them on to the consent screen.
