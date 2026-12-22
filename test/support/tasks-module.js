@@ -1,5 +1,5 @@
 // A stand-in for church-system's `tasks` module (modules/tasks/index.js), with
-// the same calls the MCP wraps (`list`, `tick`, `addOneOff`, `officePeople`,
+// the same calls the MCP wraps (`list`, `tick`, `untick`, `addOneOff`, `officePeople`,
 // `currentWeekStart`), the same office-administrators-only check inside each,
 // the same error names, and the same item shape. The week's date maths and the
 // storage are simplified: a fixed Monday and one in-memory week.
@@ -46,6 +46,25 @@ module.exports = {
         }
         self.items = self.items.map(item => (item.id === id
           ? { ...item, done: true, doneBy: req.user.title, doneAt: new Date().toISOString() }
+          : item));
+        return self.items;
+      },
+      // As church-system's: done comes off and so do who and when; a task the
+      // system resolved can't be unticked (its RangeError becomes 'invalid').
+      async untick(req, weekStart, id) {
+        forbid(req);
+        if (weekStart !== WEEK) {
+          throw self.apos.error('invalid', 'Only this week\'s list can be changed. Past weeks are a record.');
+        }
+        const found = self.items.find(item => item.id === id);
+        if (!found) {
+          throw self.apos.error('notfound', 'No such task.');
+        }
+        if (found.resolvedBySystem) {
+          throw self.apos.error('invalid', 'The system resolved this task, so it can\'t be unticked.');
+        }
+        self.items = self.items.map(item => (item.id === id
+          ? { ...item, done: false, doneBy: null, doneAt: null }
           : item));
         return self.items;
       },

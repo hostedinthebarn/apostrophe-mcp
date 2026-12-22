@@ -82,7 +82,7 @@ Other notes:
 
 ## Weekly task tools (LGC-55, step 4)
 
-`tasks_this_week`, `task_tick` and `task_add` wrap the site's weekly tasks list (church-system's `tasks` module). The list lives in plain collections, so there is no draft or published copy: a tick or a new task is saved the way the site's own `/tasks` screen saves it, under the signed-in person's name.
+`tasks_this_week`, `task_tick`, `task_untick` and `task_add` wrap the site's weekly tasks list (church-system's `tasks` module). The list lives in plain collections, so there is no draft or published copy: a tick or a new task is saved the way the site's own `/tasks` screen saves it, under the signed-in person's name.
 
 - These tools call the tasks module with the person's real request, not the contributor-capped one, because the module keeps its own rule (office administrators only) and checks it itself. Anyone it refuses is refused here, and the refusal is audited. They never touch an Apostrophe document.
 - The model supplies only a task id, a title, a weekday and an owner id. The week is always the current one, and the person is never taken from the input.

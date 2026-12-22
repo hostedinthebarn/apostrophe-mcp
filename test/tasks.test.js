@@ -32,13 +32,14 @@ const call = async (token, name, args = {}) => {
 };
 const week = async () => JSON.parse((await call(admin.token, 'tasks_this_week')).body);
 
-test('the three task tools are listed, and only tasks_this_week is read-only', async () => {
+test('the four task tools are listed, and only tasks_this_week is read-only', async () => {
   const client = await connect(apos, admin.token);
   const { tools } = await client.listTools();
   await client.close();
   const byName = Object.fromEntries(tools.map(tool => [ tool.name, tool ]));
   assert.equal(byName.tasks_this_week.annotations.readOnlyHint, true);
   assert.equal(byName.task_tick.annotations.readOnlyHint, false);
+  assert.equal(byName.task_untick.annotations.readOnlyHint, false);
   assert.equal(byName.task_add.annotations.readOnlyHint, false);
 });
 
@@ -108,6 +109,41 @@ test('task_tick says so for a task that is not there, and for a list that change
   assert.equal((await week()).items.find(item => item.id === '2026-11-30:template:check-events').done, false);
 });
 
+test('task_untick undoes a tick, as the caller, with an audit entry; it refuses a missing or system-resolved task', async () => {
+  const id = '2026-11-30:template:build-bulletin';
+  await call(admin.token, 'task_tick', { id });
+  assert.equal((await week()).items.find(item => item.id === id).done, true);
+  const result = await call(admin.token, 'task_untick', { id, weekStart: '2020-01-06' });
+  assert(!result.isError);
+  const unticked = JSON.parse(result.body);
+  assert.equal(unticked.done, false);
+  assert.equal(unticked.doneBy, null);
+  assert.equal((await week()).items.find(item => item.id === id).done, false);
+  const [ entry ] = await entries({ tool: 'task_untick', outcome: 'ok' });
+  assert.equal(entry.docId, id);
+  assert.equal(entry.username, 'admin');
+
+  const missing = await call(admin.token, 'task_untick', { id: 'nope' });
+  assert.equal(missing.isError, true);
+  assert.equal(missing.body, 'No such task.');
+  apos.tasks.items = apos.tasks.items.map(item => (item.id === id ? { ...item, done: true, resolvedBySystem: true } : item));
+  const system = await call(admin.token, 'task_untick', { id });
+  assert.equal(system.isError, true);
+  assert.match(system.body, /system resolved/);
+  apos.tasks.items = apos.tasks.items.map(item => (item.id === id ? { ...item, done: false, resolvedBySystem: false } : item));
+
+  // A site whose tasks module predates untick says so, rather than failing oddly.
+  const untick = apos.tasks.untick;
+  delete apos.tasks.untick;
+  try {
+    const none = await call(admin.token, 'task_untick', { id });
+    assert.equal(none.isError, true);
+    assert.match(none.body, /no untick/);
+  } finally {
+    apos.tasks.untick = untick;
+  }
+});
+
 test('the tools take no week and no person from the model', async () => {
   // A past week and a forged "doneBy" are not inputs: they are dropped, and the tick lands this week as the caller.
   const id = '2026-11-30:template:check-events';
@@ -152,13 +188,13 @@ test('a forged id of a published document, or an operator, is just an unknown ta
 
 test('people the site does not let into the list (editor, contributor) are refused, and it is audited', async () => {
   for (const person of [ editor, contributor ]) {
-    for (const [ name, args ] of [ [ 'tasks_this_week', {} ], [ 'task_tick', { id: '2026-11-30:template:check-events' } ], [ 'task_add', { title: 'Sneaky' } ] ]) {
+    for (const [ name, args ] of [ [ 'tasks_this_week', {} ], [ 'task_tick', { id: '2026-11-30:template:check-events' } ], [ 'task_untick', { id: '2026-11-30:template:check-events' } ], [ 'task_add', { title: 'Sneaky' } ] ]) {
       const result = await call(person.token, name, args);
       assert.equal(result.isError, true, `${name} as ${person.user.role}`);
     }
   }
   const refused = await entries({ outcome: 'refused', role: 'editor' });
-  assert.equal(refused.filter(entry => entry.tool.startsWith('task')).length, 3);
+  assert.equal(refused.filter(entry => entry.tool.startsWith('task')).length, 4);
   assert(!(await week()).items.some(item => item.title === 'Sneaky'));
 });
 
