@@ -198,13 +198,19 @@ async function boot(extra = {}) {
   return apos;
 }
 
+// Apostrophe's own token for the test user of this role.
+async function signIn(apos, role) {
+  const { token } = await apos.http.post('/api/v1/@apostrophecms/login/login', {
+    body: { username: role, password: role, session: false }
+  });
+  return token;
+}
+
 async function makeUser(apos, role) {
   const user = await t.createUser(apos, role);
   // `token` is one of ours (what Claude would send to /mcp); `aposToken` is
   // Apostrophe's own, for its REST API and the administrator routes.
-  const { token: aposToken } = await apos.http.post('/api/v1/@apostrophecms/login/login', {
-    body: { username: role, password: role, session: false }
-  });
+  const aposToken = await signIn(apos, role);
   const { access_token: token } = await apos.mcp.issueConnection(user);
   return { user, token, aposToken };
 }
@@ -257,4 +263,4 @@ async function run(client, name, args = {}) {
   return { isError: Boolean(result.isError), text, json };
 }
 
-module.exports = { boot, makeUser, connect, rpc, waitFor, run, destroy: t.destroy };
+module.exports = { boot, makeUser, signIn, connect, rpc, waitFor, run, destroy: t.destroy };
