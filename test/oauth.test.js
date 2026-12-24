@@ -5,7 +5,7 @@ const path = require('node:path');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
 const { UnauthorizedError } = require('@modelcontextprotocol/sdk/client/auth.js');
-const { boot, makeUser, rpc, waitFor, destroy } = require('./support/app');
+const { boot, makeUser, signIn, rpc, waitFor, destroy } = require('./support/app');
 const { Browser, pkce } = require('./support/browser');
 const { resolveConfig, resolveHashKey, resolveMcpUrl, checkMcpUrl, DEFAULTS } = require('../lib/oauth/config');
 const { verifierMatches } = require('../lib/oauth/crypto');
@@ -615,11 +615,14 @@ test('access: a session cookie alone is never accepted on /mcp, and the audit tr
 });
 
 test('admin: the connections list and revoke are for administrators only', async () => {
+  // Apostrophe 4.35 ends a person's own bearer tokens when they are disabled,
+  // and earlier tests disable the contributor: sign in again for a live one.
+  const contributorToken = await signIn(apos, 'contributor');
   await assert.rejects(apos.http.get('/mcp/connections'), error => error.status === 401);
-  await assert.rejects(apos.http.get('/mcp/connections', { headers: { Authorization: `Bearer ${contributor.aposToken}` } }), error => error.status === 403);
+  await assert.rejects(apos.http.get('/mcp/connections', { headers: { Authorization: `Bearer ${contributorToken}` } }), error => error.status === 403);
   // Apostrophe's CSRF check answers first for a POST with no session.
   await assert.rejects(apos.http.post('/mcp/connections/x/revoke', { body: {} }), error => [ 401, 403 ].includes(error.status));
-  await assert.rejects(apos.http.post('/mcp/connections/x/revoke', { body: {}, headers: { Authorization: `Bearer ${contributor.aposToken}` } }), error => error.status === 403);
+  await assert.rejects(apos.http.post('/mcp/connections/x/revoke', { body: {}, headers: { Authorization: `Bearer ${contributorToken}` } }), error => error.status === 403);
   await assert.rejects(apos.http.post('/mcp/connections/x/revoke', { body: {}, headers: { Authorization: `Bearer ${admin.aposToken}` } }), error => error.status === 404);
 
   const { tokens } = await connectWith('contributor');
